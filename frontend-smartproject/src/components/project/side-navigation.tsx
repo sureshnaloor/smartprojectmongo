@@ -103,7 +103,7 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="cp-focus-ring fixed left-0 top-14 z-20 rounded-r-md border border-[var(--border-dark)] bg-[var(--navy-800)] p-2 text-[var(--text-on-dark)] shadow-[var(--shadow-md)]"
+        className="cp-focus-ring fixed left-0 top-16 z-20 rounded-r-md border border-[var(--shell-border)] bg-[var(--shell-navy-2)] p-2 text-[var(--text-on-dark)] shadow-[var(--shadow-md)]"
         aria-label="Open sidebar"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -124,15 +124,15 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
         )}
       >
         <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between border-b border-[var(--border-dark)] px-5 py-4">
+          <div className="flex items-center justify-between border-b border-[var(--shell-border)] px-5 py-4">
             <p className="cp-sidebar-section-label">Projects</p>
             <button
               type="button"
-              className="cp-focus-ring rounded p-1 text-[var(--copper-400)] hover:bg-[var(--navy-800)]"
+              className="cp-sidebar-icon-btn cp-focus-ring"
               onClick={() => setIsAddProjectModalOpen(true)}
               aria-label="Add project"
             >
-              <Plus size={16} strokeWidth={1.5} />
+              <Plus size={16} strokeWidth={2} />
             </button>
             {isMobile && (
               <button type="button" className="ml-1 text-[var(--text-on-dark-muted)]" onClick={() => setIsOpen(false)} aria-label="Close sidebar">
@@ -144,7 +144,7 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto py-2">
+          <div className="flex-1 overflow-y-auto cp-sidebar-scroll">
             {isLoading ? (
               <div className="space-y-2 px-4 py-2">
                 <div className="cp-skeleton h-9 w-full" />
@@ -153,18 +153,12 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
               </div>
             ) : (
               <>
-                <ul className="mb-2 space-y-0.5 border-b border-[var(--border-dark)] pb-2">
-                  <li>
-                    <SidebarLink href="/portfolios" active={location === "/portfolios"} icon={Briefcase}>
-                      Portfolios
-                    </SidebarLink>
-                  </li>
-                </ul>
-                <ul className="space-y-0.5">
+                {/* ── Section 1 · PROJECTS ── */}
+                <ul className="space-y-0.5 pt-2">
                   {groupLinkedProjects(projects).map((group) => (
                     <li
                       key={group.map((project) => project.id).join("-")}
-                      className={group.length > 1 ? "mx-3 my-1 rounded-lg border border-[var(--border-dark)] px-1 py-1" : undefined}
+                      className={group.length > 1 ? "mx-3 my-1 rounded-lg border border-[var(--shell-border)] bg-white/[0.02] px-1 py-1" : undefined}
                     >
                       {group.map((project) => (
                         <SidebarLink
@@ -180,26 +174,37 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
                   ))}
                 </ul>
 
+                {/* ── Section 2 · PORTFOLIOS ── */}
+                <div className="cp-sidebar-portfolios">
+                  <p className="cp-sidebar-section-label">Portfolios</p>
+                  <ul className="mt-1.5 space-y-0.5">
+                    <li>
+                      <SidebarLink href="/portfolios" active={location === "/portfolios"} icon={Briefcase}>
+                        Portfolios
+                      </SidebarLink>
+                    </li>
+                  </ul>
+                </div>
+
+                {/* ── Section 3 · PROJECT TOOLS (bottom tray) ── */}
                 {currentProjectId && (
-                  <>
-                    <div className="mx-3 mt-4 rounded-lg border border-amber-400/50 bg-[var(--navy-800)] px-3 py-2.5">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Active project</p>
-                      <div className="mt-1 flex items-center justify-between gap-2">
+                  <div className="cp-sidebar-tools">
+                    <div className="cp-sidebar-active-card">
+                      <p className="cp-sidebar-active-card__label">Active project</p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
                         <p className="truncate text-sm font-semibold text-white">{currentProject?.name ?? "Project"}</p>
                         <div className="flex shrink-0 gap-0.5">
-                          <button type="button" className="rounded p-1 text-slate-400 hover:bg-[var(--navy-700)] hover:text-white" title="Project Settings">
-                            <Settings size={14} strokeWidth={1.5} />
+                          <button type="button" className="cp-sidebar-icon-btn !h-6 !w-6" title="Project Settings">
+                            <Settings size={13} strokeWidth={1.75} />
                           </button>
-                          <button type="button" className="rounded p-1 text-slate-400 hover:bg-[var(--navy-700)] hover:text-white" title="Export Data">
-                            <Download size={14} strokeWidth={1.5} />
+                          <button type="button" className="cp-sidebar-icon-btn !h-6 !w-6" title="Export Data">
+                            <Download size={13} strokeWidth={1.75} />
                           </button>
                         </div>
                       </div>
                     </div>
-                    <div className="mt-3 border-t border-[var(--border-dark)] pt-3">
-                      <p className="cp-sidebar-section-label mb-2">Project Tools</p>
-                    </div>
-                    <ul className="space-y-0.5">
+                    <p className="cp-sidebar-section-label cp-sidebar-tools__label">Project Tools</p>
+                    <ul className="mt-1.5 space-y-0.5">
                       <li>
                         <SidebarLink href={`/projects/${currentProjectId}`} active={location === `/projects/${currentProjectId}`} icon={LayoutDashboard}>
                           WBS &amp; Activities
@@ -261,7 +266,7 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
                         </SidebarLink>
                       </li>
                     </ul>
-                  </>
+                  </div>
                 )}
               </>
             )}
@@ -280,7 +285,7 @@ export function SideNavigation({ currentProjectId }: SideNavigationProps) {
       />
 
       {isMobile && isOpen && (
-        <div className="fixed inset-0 z-20 bg-[rgba(15,23,41,0.4)] backdrop-blur-[2px]" onClick={() => setIsOpen(false)} aria-hidden />
+        <div className="fixed inset-0 z-20 bg-[rgba(5,13,26,0.55)] backdrop-blur-[2px]" onClick={() => setIsOpen(false)} aria-hidden />
       )}
     </>
   );

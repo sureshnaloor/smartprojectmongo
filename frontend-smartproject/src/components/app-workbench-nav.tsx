@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { ChevronDown } from "lucide-react";
 
 const triggerBase =
-  "cp-topnav-link inline-flex items-center gap-0.5 rounded-md px-2 py-1.5 cp-focus-ring hover:bg-[var(--navy-800)]";
+  "cp-topnav-menu-trigger inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 cp-focus-ring";
 
 const GLOBAL_TOOLS: { label: string; href: string }[] = [
   { label: "Collaboration Hub", href: "/collab" },

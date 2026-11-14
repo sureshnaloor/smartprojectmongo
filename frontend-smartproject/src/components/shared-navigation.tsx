@@ -297,14 +297,17 @@ export const SharedNavigation: React.FC<SharedNavigationProps> = ({
             className="cp-topnav-brand flex shrink-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent"
             onClick={() => handleNavClick("/")}
           >
-            <img
-              src="/smartproject-logo-dark.svg"
-              alt="SmartProject"
-              className="h-7 w-7"
-            />
-            <span className="font-display font-extrabold tracking-tight">
-              Smart<span className="text-[#FCBC45]">Project</span>
+            <span className="cp-topnav-logo-wrap">
+              <img
+                src="/smartproject-logo-dark.svg"
+                alt="SmartProject"
+                className="h-7 w-7"
+              />
             </span>
+            <span className="cp-topnav-wordmark">
+              Smart<span className="cp-brand-accent">Project</span>
+            </span>
+            <span className="cp-topnav-version">v2.5</span>
           </button>
           <AppWorkbenchNav className="hidden md:flex" />
         </div>
@@ -314,22 +317,22 @@ export const SharedNavigation: React.FC<SharedNavigationProps> = ({
             href={testbenchHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="cp-topnav-link flex items-center gap-1.5 font-semibold text-[#FCBC45] hover:text-[#FFD26A]"
+            className="cp-topnav-cta"
           >
             <span>Project testbench</span>
-            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
           </a>
 
           {authenticated ? (
-            <div className="flex items-center gap-4 border-l border-[var(--border-dark)] pl-4">
+            <div className="flex items-center gap-4 border-l border-[var(--shell-border)] pl-4">
               <UserProfile variant="dark" />
             </div>
           ) : (
-            <div className="flex items-center gap-3 border-l border-[var(--border-dark)] pl-4">
+            <div className="flex items-center gap-3 border-l border-[var(--shell-border)] pl-4">
               <Button
                 variant="outline"
                 onClick={() => handleNavClick("/login")}
-                className="border-[var(--navy-700)] bg-transparent text-[var(--text-on-dark)] hover:bg-[var(--navy-800)]"
+                className="border-[rgba(255,255,255,0.16)] bg-transparent text-[var(--shell-text)] hover:bg-[var(--shell-hover)] hover:text-white"
               >
                 Sign In
               </Button>
