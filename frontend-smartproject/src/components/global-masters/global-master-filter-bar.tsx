@@ -6,12 +6,14 @@ export interface FilterState {
   type: string;
   category: string;
   status: string;
+  materialClass?: string;
 }
 
 interface GlobalMasterFilterBarProps {
   filters: MasterFilterConfig;
   value: FilterState;
   onChange: (next: FilterState) => void;
+  classOptions?: { value: string; label: string }[];
 }
 
 const STATUS_OPTIONS = [
@@ -21,12 +23,14 @@ const STATUS_OPTIONS = [
   { value: "archived", label: "Archived" },
 ];
 
-export function GlobalMasterFilterBar({ filters, value, onChange }: GlobalMasterFilterBarProps) {
+export function GlobalMasterFilterBar({ filters, value, onChange, classOptions }: GlobalMasterFilterBarProps) {
+  const materialClass = value.materialClass ?? "all";
   const hasActive =
     value.search ||
     value.type !== "all" ||
     value.category !== "all" ||
-    value.status !== "all";
+    value.status !== "all" ||
+    materialClass !== "all";
 
   return (
     <div className="gm-filter-bar">
@@ -40,22 +44,37 @@ export function GlobalMasterFilterBar({ filters, value, onChange }: GlobalMaster
           className="w-full pl-9"
         />
       </div>
+      {classOptions && (
+        <select
+          aria-label="Material class"
+          value={materialClass}
+          onChange={(e) => onChange({ ...value, materialClass: e.target.value })}
+        >
+          {classOptions.map((o, index) => (
+            <option key={`${o.value}-${index}`} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      )}
       <select
+        aria-label="Type"
         value={value.type}
         onChange={(e) => onChange({ ...value, type: e.target.value })}
       >
-        {filters.typeOptions.map((o) => (
-          <option key={o.value} value={o.value}>
+        {filters.typeOptions.map((o, index) => (
+          <option key={`${o.value}-${index}`} value={o.value}>
             {o.label}
           </option>
         ))}
       </select>
       <select
+        aria-label="Group"
         value={value.category}
         onChange={(e) => onChange({ ...value, category: e.target.value })}
       >
-        {filters.categoryOptions.map((o) => (
-          <option key={o.value} value={o.value}>
+        {filters.categoryOptions.map((o, index) => (
+          <option key={`${o.value}-${index}`} value={o.value}>
             {o.label}
           </option>
         ))}
@@ -75,7 +94,7 @@ export function GlobalMasterFilterBar({ filters, value, onChange }: GlobalMaster
           type="button"
           className="text-xs text-[var(--copper-500)] hover:underline"
           onClick={() =>
-            onChange({ search: "", type: "all", category: "all", status: "all" })
+            onChange({ search: "", type: "all", category: "all", status: "all", materialClass: "all" })
           }
         >
           Clear

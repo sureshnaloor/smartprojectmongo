@@ -496,6 +496,7 @@ export function GlobalMasterModal({
       <DialogPortal>
         <DialogOverlay className="gm-modal-overlay" />
         <DialogContent
+          hideCloseButton
           className={`gm-modal gm-modal--${config.size} p-0 border-0 gap-0 max-h-[90vh]`}
           onPointerDownOutside={(e) => e.preventDefault()}
         >

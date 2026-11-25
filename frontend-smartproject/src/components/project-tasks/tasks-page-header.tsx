@@ -2,6 +2,7 @@ import { useLocation } from "wouter";
 import { Loader2, Mic, RefreshCw, Search, Sparkles, Square, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { TASK_CATALOG_TABS, type TaskCatalogTab } from "./constants";
 
@@ -26,6 +27,8 @@ interface TasksPageHeaderProps {
     seconds: number;
     limit: number;
     note: string;
+    speaks: boolean;
+    onSpeaksChange: (on: boolean) => void;
     onToggle: () => void;
   };
 }
@@ -113,6 +116,19 @@ export function TasksPageHeader({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {voice && (
+            <label className="inline-flex items-center gap-2">
+              <span className="kanban-caption font-medium text-[var(--text-secondary)]">
+                {voice.speaks ? "Kyla speaks" : "Listen only"}
+              </span>
+              <Switch
+                checked={voice.speaks}
+                onCheckedChange={voice.onSpeaksChange}
+                aria-label="Kyla speaks"
+                className="data-[state=checked]:bg-orange-500"
+              />
+            </label>
+          )}
+          {voice && (
             <Button
               type="button"
               variant={voice.recording ? "destructive" : "default"}
@@ -168,7 +184,9 @@ export function TasksPageHeader({
       {voice && (
         <p className="mt-3 kanban-caption text-[var(--text-secondary)]">
           {voice.note ||
-            `Speak for up to ${voice.limit} seconds: create a task, show all tasks, show tasks today or on a date, edit the open task, or delete it. Kyla confirms when it is done.`}
+            (voice.speaks
+              ? `Speak for up to ${voice.limit} seconds: create a task, show all tasks, show tasks today or on a date, edit the open task, or delete it. Kyla confirms when it is done.`
+              : `Speak for up to ${voice.limit} seconds to add, show, edit, or delete. Kyla stays quiet and fills or runs the form.`)}
         </p>
       )}
     </div>

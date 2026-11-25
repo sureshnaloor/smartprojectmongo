@@ -95,20 +95,8 @@ export const MASTER_FILTERS: Record<GlobalMasterKey, MasterFilterConfig> = {
     ],
   },
   materials: {
-    typeOptions: [
-      { value: "all", label: "All Types" },
-      { value: "Direct", label: "Direct" },
-      { value: "Indirect", label: "Indirect" },
-      { value: "Consumable", label: "Consumable" },
-    ],
-    categoryOptions: [
-      { value: "all", label: "All Categories" },
-      { value: "Piping", label: "Piping" },
-      { value: "Electrical", label: "Electrical" },
-      { value: "Mechanical", label: "Mechanical" },
-      { value: "Civil", label: "Civil" },
-      { value: "Safety", label: "Safety" },
-    ],
+    typeOptions: [{ value: "all", label: "All Types" }],
+    categoryOptions: [{ value: "all", label: "All Groups" }],
   },
   services: {
     typeOptions: [

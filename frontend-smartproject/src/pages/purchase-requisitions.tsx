@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -23,6 +23,21 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useLocation } from "wouter";
+import {
+  EMPTY_PROCUREMENT_SCOPE_FILTER,
+  orderMatchesProcurementFilter,
+  type ProcurementScopeFilter,
+} from "@/components/procurement/procurement-filter-logic";
+import { ProcurementScopeFilters } from "@/components/procurement/procurement-scope-filters";
+import { PrFormSectionNav, type PrFormSectionKey } from "@/components/procurement/pr-form-section-nav";
+import { resolvePoLineItemCode } from "@/components/procurement/procurement-line-resolver";
+import {
+  buildProcurementTaxonomies,
+  taxonomyGroups,
+  taxonomyTypes,
+} from "@/components/procurement/procurement-taxonomy";
+import type { ProcurementScopeKind } from "@/components/procurement/procurement-scope-filters";
+import { PreferredVendorsSelect } from "@/components/procurement/preferred-vendors-select";
 
 interface PurchaseRequisition {
   id: number;
@@ -34,6 +49,12 @@ interface PurchaseRequisition {
   status: "open" | "closed";
   itemCount?: number;
   openItemCount?: number;
+  items?: Array<{
+    itemCode: string;
+    itemDescription: string;
+    projectId?: number | null;
+    wpId?: number | null;
+  }>;
 }
 
 interface Vendor {
@@ -47,6 +68,9 @@ interface MaterialMaster {
   materialCode: string;
   materialDescription: string;
   uom: string;
+  materialType?: string;
+  materialGroup?: string;
+  materialClass?: string;
 }
 
 interface ServiceMaster {
@@ -54,6 +78,8 @@ interface ServiceMaster {
   serviceCode: string;
   serviceDescription: string;
   uom: string;
+  serviceType?: string;
+  serviceGroup?: string;
 }
 
 interface RentalEquipmentMaster {
@@ -157,6 +183,11 @@ export default function PurchaseRequisitionsPage({
   ]);
 
   const [selectedPrId, setSelectedPrId] = useState<number | null>(null);
+  const [scopeFilter, setScopeFilter] = useState<ProcurementScopeFilter>(
+    EMPTY_PROCUREMENT_SCOPE_FILTER
+  );
+  const [prFormSection, setPrFormSection] = useState<PrFormSectionKey>("header");
+  const [filterWpOptions, setFilterWpOptions] = useState<WorkPackageSummary[]>([]);
 
   const { data: requisitions = [], isLoading } = useQuery<PurchaseRequisition[]>({
     queryKey: ["/api/purchase-requisitions", requisitionType],
@@ -281,6 +312,71 @@ export default function PurchaseRequisitionsPage({
           ? rentalEquipment
           : toolMasters;
 
+  const procurementScopeKind: ProcurementScopeKind = requisitionType;
+
+  const taxonomies = useMemo(
+    () =>
+      buildProcurementTaxonomies(requisitionType, {
+        materials,
+        services,
+        rentalEquipment,
+        tools: toolMasters,
+      }),
+    [requisitionType, materials, services, rentalEquipment, toolMasters]
+  );
+
+  const taxonomyTypesList = useMemo(() => taxonomyTypes(taxonomies), [taxonomies]);
+  const taxonomyGroupsList = useMemo(
+    () => taxonomyGroups(taxonomies, scopeFilter.materialType),
+    [taxonomies, scopeFilter.materialType]
+  );
+
+  const filteredRequisitions = useMemo(() => {
+    return requisitions.filter((pr) =>
+      orderMatchesProcurementFilter(pr.items ?? [], scopeFilter, taxonomies, {
+        materialClassFilter: requisitionType === "material",
+      })
+    );
+  }, [requisitions, scopeFilter, taxonomies, requisitionType]);
+
+  const resolvePrItemCode = (item: RequisitionItemInput) =>
+    resolvePoLineItemCode(
+      { itemType: requisitionType, itemCode: item.itemCode, itemDescription: item.itemDescription },
+      {
+        materials,
+        services,
+        rentalEquipment,
+        tools: toolMasters,
+      }
+    );
+
+  useEffect(() => {
+    setItems((prev) => {
+      let changed = false;
+      const next = prev.map((item) => {
+        if ((item.itemCode ?? "").trim()) return item;
+        const resolved = resolvePrItemCode(item);
+        if (!resolved) return item;
+        changed = true;
+        return { ...item, itemCode: resolved };
+      });
+      return changed ? next : prev;
+    });
+  }, [materials, services, rentalEquipment, toolMasters, requisitionType]);
+
+  useEffect(() => {
+    if (scopeFilter.projectId === "all") {
+      setFilterWpOptions([]);
+      return;
+    }
+    const pid = Number(scopeFilter.projectId);
+    if (workPackagesByProject[pid]) {
+      setFilterWpOptions(workPackagesByProject[pid]);
+      return;
+    }
+    void loadWorkPackagesForProject(pid);
+  }, [scopeFilter.projectId, workPackagesByProject]);
+
   const startNewPr = () => {
     setSelectedPrId(null);
     setHeader({
@@ -302,6 +398,7 @@ export default function PurchaseRequisitionsPage({
         wpId: "",
       },
     ]);
+    setPrFormSection("header");
   };
 
   const lastSyncedPrIdRef = useRef<number | null>(null);
@@ -319,7 +416,8 @@ export default function PurchaseRequisitionsPage({
     });
     setItems(
       its.length > 0
-        ? its.map((i) => ({
+        ? its.map((i) => {
+            const row = {
             itemCode: i.itemCode ?? "",
             itemDescription: i.itemDescription ?? "",
             quantity: String(i.quantity ?? ""),
@@ -329,7 +427,18 @@ export default function PurchaseRequisitionsPage({
             preferredVendorCodes: i.preferredVendorCodes ?? [],
             projectId: i.projectId != null ? String(i.projectId) : "",
             wpId: i.wpId != null ? String(i.wpId) : "",
-          }))
+            };
+            row.itemCode =
+              resolvePoLineItemCode(
+                {
+                  itemType: requisitionType,
+                  itemCode: row.itemCode,
+                  itemDescription: row.itemDescription,
+                },
+                { materials, services, rentalEquipment, tools: toolMasters }
+              ) || row.itemCode;
+            return row;
+          })
         : [
             {
               itemCode: "",
@@ -405,20 +514,6 @@ export default function PurchaseRequisitionsPage({
     }
   };
 
-  const togglePreferredVendor = (index: number, vendorCode: string) => {
-    setItems((prev) => {
-      const next = [...prev];
-      const codes = next[index].preferredVendorCodes;
-      next[index] = {
-        ...next[index],
-        preferredVendorCodes: codes.includes(vendorCode)
-          ? codes.filter((c) => c !== vendorCode)
-          : [...codes, vendorCode],
-      };
-      return next;
-    });
-  };
-
   const addEmptyItemRow = () => {
     setItems((prev) => [
       ...prev,
@@ -445,7 +540,7 @@ export default function PurchaseRequisitionsPage({
       .filter((i) => i.itemCode && i.quantity)
       .map((i, index) => ({
         lineNumber: index + 1,
-        itemCode: i.itemCode,
+        itemCode: resolvePrItemCode(i) || i.itemCode,
         itemDescription: i.itemDescription,
         quantity: Number(i.quantity),
         requiredDate: i.requiredDate || undefined,
@@ -531,6 +626,10 @@ export default function PurchaseRequisitionsPage({
     },
   });
 
+  const prLineSelect =
+    "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs";
+  const prLineInput = "h-8 text-xs px-2";
+
   const codeLabel =
     requisitionType === "material"
       ? "Material Code"
@@ -578,7 +677,21 @@ export default function PurchaseRequisitionsPage({
           ) : requisitions.length === 0 ? (
             <div className="text-sm text-zinc-500">{emptyMessage}</div>
           ) : (
-            <ScrollArea className="h-48 pr-2">
+            <>
+              <ProcurementScopeFilters
+                scopeKind={procurementScopeKind}
+                value={scopeFilter}
+                onChange={setScopeFilter}
+                taxonomies={taxonomies}
+                taxonomyTypes={taxonomyTypesList}
+                taxonomyGroups={taxonomyGroupsList}
+                projects={projects}
+                workPackages={filterWpOptions}
+                onProjectChange={(projectId) => {
+                  if (projectId !== "all") void loadWorkPackagesForProject(Number(projectId));
+                }}
+              />
+            <ScrollArea className="h-48 pr-2 mt-3">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -591,7 +704,7 @@ export default function PurchaseRequisitionsPage({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {requisitions.map((pr) => (
+                  {filteredRequisitions.map((pr) => (
                     <TableRow
                       key={pr.id}
                       className={selectedPrId === pr.id ? "bg-sky-50" : "hover:bg-zinc-50"}
@@ -655,6 +768,10 @@ export default function PurchaseRequisitionsPage({
                 </TableBody>
               </Table>
             </ScrollArea>
+            {filteredRequisitions.length === 0 && requisitions.length > 0 && (
+                <p className="mt-2 text-xs text-zinc-500">No PRs match the current scope filters.</p>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -665,7 +782,10 @@ export default function PurchaseRequisitionsPage({
             {isEditMode ? `Edit ${heading}` : `New ${heading}`}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-6 text-sm [&_label]:text-xs [&_label]:font-medium">
+          <PrFormSectionNav active={prFormSection} onChange={setPrFormSection} />
+
+          {prFormSection === "header" && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <Label htmlFor="prNumber">PR Number</Label>
@@ -694,17 +814,21 @@ export default function PurchaseRequisitionsPage({
                 placeholder="Name or department"
               />
             </div>
-            <div>
+            <div className="md:col-span-2">
               <Label htmlFor="remarks">Remarks</Label>
-              <Input
+              <Textarea
                 id="remarks"
                 value={header.remarks}
                 onChange={(e) => setHeader((h) => ({ ...h, remarks: e.target.value }))}
                 placeholder="Optional header remarks"
+                rows={2}
               />
             </div>
           </div>
+          )}
 
+          {prFormSection === "lines" && (
+          <>
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-zinc-800">Line Items</p>
             <Button type="button" variant="outline" size="sm" onClick={addEmptyItemRow}>
@@ -712,199 +836,169 @@ export default function PurchaseRequisitionsPage({
             </Button>
           </div>
 
-          <ScrollArea className="h-[28rem] border rounded-md">
-            <div className="space-y-4 p-3">
-              {items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-md border border-zinc-200 bg-white p-3 space-y-3"
-                >
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-semibold text-zinc-500">Line {idx + 1}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0 text-red-500"
-                      onClick={() => removeItemRow(idx)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div>
-                      <Label className="text-xs">{codeLabel}</Label>
-                      <select
-                        className="w-full border rounded px-2 py-2 text-sm"
-                        value={item.itemCode}
-                        onChange={(e) => onItemCodeChange(idx, e.target.value)}
-                      >
-                        <option value="">Select code</option>
-                        {masters.length === 0 &&
-                        (requisitionType === "rental_equipment" || requisitionType === "tools") ? (
-                          <option value="" disabled>
-                            {requisitionType === "tools"
-                              ? "No tools — add records in Tool Master first"
-                              : "No rental equipment — add records in Rental Equipment tab first"}
-                          </option>
-                        ) : (
-                          masters.map((m) => {
-                            const code =
-                              requisitionType === "material"
-                                ? (m as MaterialMaster).materialCode
-                                : requisitionType === "service"
-                                  ? (m as ServiceMaster).serviceCode
-                                  : requisitionType === "rental_equipment"
-                                    ? (m as RentalEquipmentMaster).equipmentNumber
-                                    : (m as ToolMasterItem).toolNumber;
-                            const desc =
-                              requisitionType === "material"
-                                ? (m as MaterialMaster).materialDescription
-                                : requisitionType === "service"
-                                  ? (m as ServiceMaster).serviceDescription
-                                  : requisitionType === "rental_equipment"
-                                    ? (m as RentalEquipmentMaster).equipmentName
-                                    : (m as ToolMasterItem).name;
-                            const vendorCode =
-                              requisitionType === "rental_equipment"
-                                ? vendorById.get((m as RentalEquipmentMaster).vendorId ?? -1)?.vendorCode
-                                : undefined;
-                            return (
-                              <option key={m.id} value={code}>
-                                {code} — {desc}
-                                {vendorCode ? ` (${vendorCode})` : ""}
-                              </option>
-                            );
-                          })
-                        )}
-                      </select>
-                    </div>
-                    <div className="md:col-span-2">
-                      <Label className="text-xs">Description</Label>
-                      <Input
-                        readOnly
-                        className="bg-zinc-50 text-sm"
-                        value={item.itemDescription}
-                        placeholder="Auto-filled from code"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                      <Label className="text-xs">Quantity</Label>
-                      <Input
-                        value={item.quantity}
-                        onChange={(e) => updateItem(idx, { quantity: e.target.value })}
-                        className="text-sm"
-                        placeholder="0"
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-xs">Required Date</Label>
-                      <Input
-                        type="date"
-                        value={item.requiredDate}
-                        onChange={(e) => updateItem(idx, { requiredDate: e.target.value })}
-                        className="text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <Label className="text-xs">Long Description (max 400)</Label>
-                    <Textarea
-                      value={item.longDescription}
-                      onChange={(e) =>
-                        updateItem(idx, { longDescription: e.target.value.slice(0, 400) })
-                      }
-                      maxLength={400}
-                      rows={3}
-                      className="text-sm"
-                      placeholder="Detailed requirement description"
-                    />
-                    <p className="text-[10px] text-zinc-400 text-right">
-                      {item.longDescription.length}/400
-                    </p>
-                  </div>
-
-                  <div>
-                    <Label className="text-xs">Line Remarks</Label>
-                    <Input
-                      value={item.remarks}
-                      onChange={(e) => updateItem(idx, { remarks: e.target.value })}
-                      className="text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs">Preferred Vendors (vendor codes)</Label>
-                    <div className="flex flex-wrap gap-2 mt-1">
-                      {vendors.map((v) => {
-                        const selected = item.preferredVendorCodes.includes(v.vendorCode);
-                        return (
-                          <button
-                            key={v.id}
-                            type="button"
-                            onClick={() => togglePreferredVendor(idx, v.vendorCode)}
-                            className={`text-xs px-2 py-1 rounded border ${
-                              selected
-                                ? "bg-emerald-100 border-emerald-400 text-emerald-800"
-                                : "bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50"
-                            }`}
-                          >
-                            {v.vendorCode}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                      <Label className="text-xs">Project</Label>
-                      <select
-                        className="w-full border rounded px-2 py-2 text-sm"
-                        value={item.projectId}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateItem(idx, { projectId: val, wpId: "" });
-                          if (val) loadWorkPackagesForProject(Number(val));
-                        }}
-                      >
-                        <option value="">—</option>
-                        {projects.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <Label className="text-xs">Work Package (WBS)</Label>
-                      {item.projectId ? (
+          <div className="overflow-x-auto overflow-y-auto max-h-[min(32rem,65vh)] rounded-md border border-zinc-200 bg-white">
+            <Table className="min-w-[1000px] w-max text-xs">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent border-b border-zinc-200">
+                  <TableHead className="w-9 px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">#</TableHead>
+                  <TableHead className="min-w-[7.5rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">{codeLabel}</TableHead>
+                  <TableHead className="min-w-[11rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Description</TableHead>
+                  <TableHead className="min-w-[4.5rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500 text-right">Qty</TableHead>
+                  <TableHead className="min-w-[8.5rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Required</TableHead>
+                  <TableHead className="min-w-[12rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Specification</TableHead>
+                  <TableHead className="min-w-[8rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Remarks</TableHead>
+                  <TableHead className="min-w-[10rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Vendors</TableHead>
+                  <TableHead className="min-w-[9rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Project</TableHead>
+                  <TableHead className="min-w-[8rem] px-1.5 py-1.5 text-[10px] font-semibold uppercase text-zinc-500">Work pkg</TableHead>
+                  <TableHead className="w-9 px-1 py-1.5" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((item, idx) => {
+                  const codeValue = resolvePrItemCode(item) || item.itemCode;
+                  return (
+                    <TableRow key={idx} className="align-top hover:bg-zinc-50/80">
+                      <TableCell className="px-1.5 py-1.5 text-[11px] text-zinc-500">{idx + 1}</TableCell>
+                      <TableCell className="px-1.5 py-1.5">
                         <select
-                          className="w-full border rounded px-2 py-2 text-sm"
-                          value={item.wpId}
-                          onChange={(e) => updateItem(idx, { wpId: e.target.value })}
+                          className={prLineSelect + " min-w-[7.5rem] font-mono"}
+                          value={codeValue}
+                          onChange={(e) => onItemCodeChange(idx, e.target.value)}
                         >
                           <option value="">—</option>
-                          {(workPackagesByProject[Number(item.projectId)] ?? []).map((wp) => (
-                            <option key={wp.id} value={wp.id}>
-                              {wp.code} — {wp.name}
+                          {requisitionType === "material" &&
+                            codeValue &&
+                            !materials.some((m) => m.materialCode === codeValue) && (
+                              <option value={codeValue}>{codeValue}</option>
+                            )}
+                          {requisitionType === "material" &&
+                            materials.map((m) => (
+                              <option key={m.id} value={m.materialCode}>
+                                {m.materialCode}
+                              </option>
+                            ))}
+                          {requisitionType === "service" &&
+                            services.map((s) => (
+                              <option key={s.id} value={s.serviceCode}>
+                                {s.serviceCode}
+                              </option>
+                            ))}
+                          {requisitionType === "rental_equipment" &&
+                            rentalEquipment.map((e) => (
+                              <option key={e.id} value={e.equipmentNumber}>
+                                {e.equipmentNumber}
+                              </option>
+                            ))}
+                          {requisitionType === "tools" &&
+                            toolMasters.map((t) => (
+                              <option key={t.id} value={t.toolNumber}>
+                                {t.toolNumber}
+                              </option>
+                            ))}
+                        </select>
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <Input readOnly className={prLineInput + " min-w-[11rem] bg-zinc-50"} value={item.itemDescription} />
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <Input
+                          value={item.quantity}
+                          onChange={(e) => updateItem(idx, { quantity: e.target.value })}
+                          className={prLineInput + " w-[4.5rem] text-right"}
+                        />
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <Input
+                          type="date"
+                          value={item.requiredDate}
+                          onChange={(e) => updateItem(idx, { requiredDate: e.target.value })}
+                          className={prLineInput + " w-[8.5rem]"}
+                        />
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <Textarea
+                          value={item.longDescription}
+                          onChange={(e) =>
+                            updateItem(idx, { longDescription: e.target.value.slice(0, 400) })
+                          }
+                          maxLength={400}
+                          rows={2}
+                          className="min-w-[12rem] text-xs leading-snug resize-y min-h-[2.25rem]"
+                        />
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <Input
+                          value={item.remarks}
+                          onChange={(e) => updateItem(idx, { remarks: e.target.value })}
+                          className={prLineInput + " min-w-[8rem]"}
+                        />
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <PreferredVendorsSelect
+                          vendors={vendors}
+                          value={item.preferredVendorCodes}
+                          onChange={(codes) =>
+                            updateItem(idx, { preferredVendorCodes: codes })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        <select
+                          className={prLineSelect + " min-w-[9rem]"}
+                          value={item.projectId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateItem(idx, { projectId: val, wpId: "" });
+                            if (val) void loadWorkPackagesForProject(Number(val));
+                          }}
+                        >
+                          <option value="">—</option>
+                          {projects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
                             </option>
                           ))}
                         </select>
-                      ) : (
-                        <Input value="" disabled className="text-sm bg-zinc-50" placeholder="Select project first" />
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
+                      </TableCell>
+                      <TableCell className="px-1.5 py-1.5">
+                        {item.projectId ? (
+                          <select
+                            className={prLineSelect + " min-w-[8rem]"}
+                            value={item.wpId}
+                            onChange={(e) => updateItem(idx, { wpId: e.target.value })}
+                          >
+                            <option value="">—</option>
+                            {(workPackagesByProject[Number(item.projectId)] ?? []).map((wp) => (
+                              <option key={wp.id} value={wp.id}>
+                                {wp.code}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-zinc-300">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-1 py-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-7 p-0 text-zinc-400 hover:text-red-600"
+                          disabled={items.length <= 1}
+                          onClick={() => removeItemRow(idx)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+          </>
+          )}
 
           <div className="flex justify-end">
             <Button

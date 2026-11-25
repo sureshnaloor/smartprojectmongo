@@ -24,6 +24,7 @@ interface GlobalMasterDataTableProps<T> {
   rows: MasterTableRow<T>[];
   isLoading?: boolean;
   emptyTypeLabel: string;
+  emptyDescription?: string;
   onAdd?: () => void;
   onImport?: () => void;
   selectedId?: string | number | null;
@@ -41,6 +42,7 @@ export function GlobalMasterDataTable<T>({
   rows,
   isLoading,
   emptyTypeLabel,
+  emptyDescription,
   onAdd,
   onImport,
   selectedId,
@@ -100,7 +102,8 @@ export function GlobalMasterDataTable<T>({
           No {emptyTypeLabel.toLowerCase()} records found
         </h3>
         <p className="text-sm text-[var(--text-secondary)] mt-2 mb-6 max-w-sm">
-          Add your first {emptyTypeLabel.toLowerCase()} record or import from CSV to get started.
+          {emptyDescription ??
+            `Add your first ${emptyTypeLabel.toLowerCase()} record or import from CSV to get started.`}
         </p>
         <div className="flex gap-3">
           {onAdd && (

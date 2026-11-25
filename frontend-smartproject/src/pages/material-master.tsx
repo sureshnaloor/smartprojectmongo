@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { MASTER_FILTERS, masterPageTitle } from "@/components/global-masters/constants";
+import { masterPageTitle } from "@/components/global-masters/constants";
 import {
   GlobalMasterFilterBar,
   type FilterState,
@@ -32,6 +32,23 @@ interface Material {
 }
 
 const MATERIAL_CLASSES = new Set(["mrp", "common", "project"]);
+
+const CLASS_OPTIONS = [
+  { value: "all", label: "All Classes" },
+  { value: "common", label: "Common" },
+  { value: "mrp", label: "MRP" },
+  { value: "project", label: "Project" },
+];
+
+const CLASS_LABELS: Record<string, string> = {
+  common: "Common",
+  mrp: "MRP",
+  project: "Project",
+};
+
+function materialClassOf(m: Material): string {
+  return MATERIAL_CLASSES.has(m.materialClass) ? m.materialClass : "common";
+}
 
 async function readApiError(res: Response, fallback: string): Promise<string> {
   try {
@@ -126,6 +143,7 @@ export default function MaterialMaster() {
     type: "all",
     category: "all",
     status: "all",
+    materialClass: "all",
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>("create");
@@ -138,10 +156,67 @@ export default function MaterialMaster() {
     queryFn: getMaterials,
   });
 
+  const { data: materialTypes = [] } = useQuery<{ id: number; name: string }[]>({
+    queryKey: ["/api/material-types"],
+    queryFn: async () => {
+      const res = await fetch("/api/material-types");
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+
+  const { data: materialGroups = [] } = useQuery<{ id: number; name: string; materialTypeId: number }[]>({
+    queryKey: ["/api/material-groups"],
+    queryFn: async () => {
+      const res = await fetch("/api/material-groups");
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+
+  const typeOptions = useMemo(
+    () => [
+      { value: "all", label: "All Types" },
+      ...materialTypes.map((type) => ({ value: type.name, label: type.name })),
+    ],
+    [materialTypes]
+  );
+
+  const groupOptions = useMemo(() => {
+    const selectedType = materialTypes.find((type) => type.name === filters.type);
+    const groups = selectedType
+      ? materialGroups.filter((group) => group.materialTypeId === selectedType.id)
+      : materialGroups;
+    const seen = new Set<string>();
+    const unique = groups.filter((group) => {
+      if (!group.name || seen.has(group.name)) return false;
+      seen.add(group.name);
+      return true;
+    });
+    return [
+      { value: "all", label: "All Groups" },
+      ...unique.map((group) => ({ value: group.name, label: group.name })),
+    ];
+  }, [materialGroups, materialTypes, filters.type]);
+
+  const handleFilters = (next: FilterState) => {
+    if (next.type !== filters.type && next.category !== "all") {
+      const selectedType = materialTypes.find((type) => type.name === next.type);
+      const stillValid =
+        next.type === "all" ||
+        materialGroups.some(
+          (group) => group.name === next.category && selectedType && group.materialTypeId === selectedType.id
+        );
+      if (!stillValid) next = { ...next, category: "all" };
+    }
+    setFilters(next);
+  };
+
   const filtered = useFilteredRows(materials, filters, {
     search: (m, q) =>
       m.materialDescription.toLowerCase().includes(q) ||
       m.materialCode.toLowerCase().includes(q),
+    materialClass: (m, value) => materialClassOf(m) === value,
     type: (m, t) => m.materialType === t,
     category: (m, c) => m.materialGroup === c,
     status: (m, s) => displayStatus(materialMeta(m)) === s,
@@ -182,10 +257,22 @@ export default function MaterialMaster() {
 
   const columns: MasterTableColumn<Material>[] = [
     {
+      key: "class",
+      header: "Material Class",
+      width: "120px",
+      render: (m) => <TypeBadge label={CLASS_LABELS[materialClassOf(m)] ?? "Common"} />,
+    },
+    {
       key: "type",
-      header: "Type",
-      width: "90px",
-      render: (m) => <TypeBadge label={m.materialType || "Direct"} />,
+      header: "Material Type",
+      width: "140px",
+      render: (m) => m.materialType || "—",
+    },
+    {
+      key: "group",
+      header: "Material Group",
+      width: "160px",
+      render: (m) => m.materialGroup || "—",
     },
     {
       key: "name",
@@ -207,12 +294,6 @@ export default function MaterialMaster() {
       width: "100px",
       className: "text-right font-mono text-sm",
       render: (m) => `₹${m.baseRate} / ${m.uom}`,
-    },
-    {
-      key: "category",
-      header: "Category",
-      width: "120px",
-      render: (m) => m.materialGroup,
     },
     {
       key: "status",
@@ -246,9 +327,10 @@ export default function MaterialMaster() {
       />
 
       <GlobalMasterFilterBar
-        filters={MASTER_FILTERS.materials}
+        filters={{ typeOptions, categoryOptions: groupOptions }}
+        classOptions={CLASS_OPTIONS}
         value={filters}
-        onChange={setFilters}
+        onChange={handleFilters}
       />
 
       <GlobalMasterDataTable
@@ -261,6 +343,11 @@ export default function MaterialMaster() {
         }))}
         isLoading={isLoading}
         emptyTypeLabel="Material"
+        emptyDescription={
+          materials.length > 0
+            ? "No materials match these filters. Clear class, type, or group to see the full list."
+            : undefined
+        }
         onAdd={() => {
           setEditing(null);
           setModalMode("create");

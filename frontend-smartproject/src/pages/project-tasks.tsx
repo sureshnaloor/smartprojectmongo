@@ -25,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Mic, Loader2, Square } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -141,6 +142,18 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
 
 const TASK_RECORD_LIMIT_SECONDS = 120;
 
+const NEW_TASK_PROMPT =
+  "Please explain the task. Mention the activity where this task is to be done, the name, the duration, the due date, the priority, and the assignee. You can also describe the task and mention any remarks.";
+
+function readKylaSpeaks(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem("kyla-speaks") !== "off";
+  } catch {
+    return true;
+  }
+}
+
 type VoiceListFocus = "catalog" | "all" | "day";
 
 interface TaskCommandResponse extends TaskDictationResponse {
@@ -239,10 +252,16 @@ export default function ProjectTasks() {
   const taskLiveRef = useRef(false);
   const taskDictatingRef = useRef(false);
   const askNextEmptyFieldRef = useRef<(leadIn?: string) => Promise<void>>(async () => {});
+  const promptNewTaskRef = useRef<() => Promise<void>>(async () => {});
   const [fieldPrompt, setFieldPrompt] = useState("");
   const [promptedField, setPromptedField] = useState<TaskSpeechField | null>(null);
+  const [kylaSpeaks, setKylaSpeaksState] = useState(readKylaSpeaks);
+  const kylaSpeaksRef = useRef(kylaSpeaks);
+  const editingTaskRef = useRef<ProjectTaskItem | null>(null);
   taskFormRef.current = newTask;
   addDialogOpenRef.current = addDialogOpen;
+  kylaSpeaksRef.current = kylaSpeaks;
+  editingTaskRef.current = editingTask;
   const [pageRecording, setPageRecording] = useState(false);
   const [pageDictating, setPageDictating] = useState(false);
   const [pageRecordSeconds, setPageRecordSeconds] = useState(0);
@@ -260,9 +279,24 @@ export default function ProjectTasks() {
   const keepAnnouncementRef = useRef(false);
   const formSpokenRef = useRef(false);
 
+  const releaseSpokenAudio = (bumpListen: boolean) => {
+    if (bumpListen) listenTokenRef.current += 1;
+    const audio = voiceAudioRef.current;
+    voiceAudioRef.current = null;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      if (audio.src) URL.revokeObjectURL(audio.src);
+    }
+    const done = voiceDoneRef.current;
+    voiceDoneRef.current = null;
+    done?.();
+  };
+
   const playSpoken = useCallback((text: string) => {
     const spoken = text.trim();
-    if (!spoken) return Promise.resolve();
+    if (!spoken || !kylaSpeaksRef.current) return Promise.resolve();
     return new Promise<void>((resolve) => {
       voiceDoneRef.current?.();
       voiceDoneRef.current = resolve;
@@ -274,7 +308,7 @@ export default function ProjectTasks() {
             credentials: "include",
             body: JSON.stringify({ text: spoken }),
           });
-          if (!response.ok || voiceDoneRef.current !== resolve) {
+          if (!response.ok || voiceDoneRef.current !== resolve || !kylaSpeaksRef.current) {
             if (voiceDoneRef.current === resolve) voiceDoneRef.current = null;
             resolve();
             return;
@@ -294,6 +328,10 @@ export default function ProjectTasks() {
             if (voiceDoneRef.current === resolve) voiceDoneRef.current = null;
             resolve();
           };
+          if (!kylaSpeaksRef.current || voiceDoneRef.current !== resolve) {
+            finish();
+            return;
+          }
           audio.onended = finish;
           audio.onerror = finish;
           await audio.play();
@@ -305,10 +343,28 @@ export default function ProjectTasks() {
     });
   }, []);
 
+  const setKylaSpeaks = (on: boolean) => {
+    kylaSpeaksRef.current = on;
+    setKylaSpeaksState(on);
+    try {
+      localStorage.setItem("kyla-speaks", on ? "on" : "off");
+    } catch {
+      /* ignore quota or private-mode errors */
+    }
+    if (!on) {
+      if (!taskLiveRef.current) {
+        answeringFieldRef.current = null;
+        setPromptedField(null);
+        if (editingTaskRef.current) setFieldPrompt("");
+      }
+      releaseSpokenAudio(false);
+    }
+  };
+
   const speakAnnouncement = useCallback(
     (text: string) => {
       const spoken = text.trim();
-      if (!spoken) return;
+      if (!spoken || !kylaSpeaksRef.current) return;
       setPageVoiceNote(spoken);
       void playSpoken(spoken);
     },
@@ -750,7 +806,26 @@ export default function ProjectTasks() {
             ? "Review the values. Anything that did not validate was left for you to enter."
             : result.transcript || "Name the activity and the task details.",
       });
-      void askNextEmptyFieldRef.current();
+      if (editingTaskRef.current) {
+        void askNextEmptyFieldRef.current();
+      } else {
+        answeringFieldRef.current = null;
+        setPromptedField(null);
+        const review = kylaSpeaksRef.current
+          ? filledCount > 0
+            ? "I filled the form from what you said. Review the values, then create the task."
+            : "I could not fill the form from that. Please explain the task again, including the activity and the name."
+          : filledCount > 0
+            ? "Form filled. Review it, then create the task."
+            : "Nothing matched. Speak the task again.";
+        setFieldPrompt(review);
+        void (async () => {
+          await playSpoken(review);
+          if (filledCount === 0 && addDialogOpenRef.current && !taskLiveRef.current && !editingTaskRef.current) {
+            await startTaskRecording(false, true);
+          }
+        })();
+      }
     } catch (error) {
       toast({
         title: "Dictation failed",
@@ -763,7 +838,7 @@ export default function ProjectTasks() {
     }
   };
 
-  const startTaskRecording = async (forField = false) => {
+  const startTaskRecording = async (forField = false, keepSpeech = false) => {
     if (taskLiveRef.current || taskDictatingRef.current || taskArmingRef.current) return;
     if (pageRecording || pageDictating) {
       toast({ title: "Finish the page recording first" });
@@ -802,7 +877,7 @@ export default function ProjectTasks() {
       setTaskRecording(true);
       if (!forField) {
         answeringFieldRef.current = null;
-        clearTaskSpeech();
+        if (!keepSpeech) clearTaskSpeech();
       }
       taskRecordLimitRef.current = forField ? 25 : TASK_RECORD_LIMIT_SECONDS;
       const startedAt = Date.now();
@@ -825,7 +900,7 @@ export default function ProjectTasks() {
 
   const askNextEmptyField = async (leadIn = "") => {
     const token = ++promptTokenRef.current;
-    if (!addDialogOpenRef.current || taskLiveRef.current) return;
+    if (!addDialogOpenRef.current || taskLiveRef.current || !editingTaskRef.current || !kylaSpeaksRef.current) return;
     const field = blankTaskFields(taskFormRef.current).find((item) => !skippedFieldsRef.current.has(item));
     if (!field) {
       answeringFieldRef.current = null;
@@ -855,6 +930,20 @@ export default function ProjectTasks() {
     await startTaskRecording(true);
   };
   askNextEmptyFieldRef.current = askNextEmptyField;
+
+  const promptNewTask = async () => {
+    const token = ++promptTokenRef.current;
+    if (!addDialogOpenRef.current || taskLiveRef.current || editingTaskRef.current) return;
+    answeringFieldRef.current = null;
+    setPromptedField(null);
+    setFieldPrompt(NEW_TASK_PROMPT);
+    const listen = listenTokenRef.current;
+    await playSpoken(NEW_TASK_PROMPT);
+    if (token !== promptTokenRef.current || listen !== listenTokenRef.current || !addDialogOpenRef.current) return;
+    if (editingTaskRef.current || taskLiveRef.current) return;
+    await startTaskRecording(false, true);
+  };
+  promptNewTaskRef.current = promptNewTask;
 
   const releasePageMic = () => {
     pageStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -1286,7 +1375,8 @@ export default function ProjectTasks() {
     skippedFieldsRef.current = new Set();
     fieldRetryRef.current = null;
     const timer = window.setTimeout(() => {
-      void askNextEmptyFieldRef.current();
+      if (editingTaskRef.current) void askNextEmptyFieldRef.current();
+      else void promptNewTaskRef.current();
     }, 700);
     return () => {
       window.clearTimeout(timer);
@@ -1439,6 +1529,8 @@ export default function ProjectTasks() {
           seconds: pageRecordSeconds,
           limit: TASK_RECORD_LIMIT_SECONDS,
           note: pageVoiceNote,
+          speaks: kylaSpeaks,
+          onSpeaksChange: setKylaSpeaks,
           onToggle: () => (pageRecording ? finishPageRecording(false) : void startPageRecording()),
         }}
       />
@@ -1555,10 +1647,23 @@ export default function ProjectTasks() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="rounded-md border bg-muted/40 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted-foreground">{kylaSpeaks ? "Kyla speaks" : "Listen only"}</span>
+                <Switch
+                  checked={kylaSpeaks}
+                  onCheckedChange={setKylaSpeaks}
+                  aria-label="Kyla speaks"
+                  className="data-[state=checked]:bg-orange-500"
+                />
+              </div>
               <div className="flex items-start justify-between gap-3">
                 <p className={`text-xs ${fieldPrompt ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                   {fieldPrompt ||
-                    "Speak for up to 2 minutes. Name the activity and the task details. A date, duration, priority, or status is filled only when it is valid."}
+                    (editingTask
+                      ? kylaSpeaks
+                        ? "Kyla asks for each empty field. Answer with the value, or say skip to leave it."
+                        : "Speak the changes. The form is filled from what you say."
+                      : NEW_TASK_PROMPT)}
                 </p>
                 <Button
                   type="button"
@@ -1576,11 +1681,8 @@ export default function ProjectTasks() {
                       finishTaskRecording(false);
                       return;
                     }
+                    releaseSpokenAudio(true);
                     if (answeringFieldRef.current) {
-                      listenTokenRef.current += 1;
-                      voiceAudioRef.current?.pause();
-                      voiceDoneRef.current?.();
-                      voiceDoneRef.current = null;
                       void startTaskRecording(true);
                       return;
                     }
@@ -1598,7 +1700,7 @@ export default function ProjectTasks() {
                     ? "Transcribing"
                     : taskRecording
                       ? `Stop ${taskRecordSeconds}s`
-                      : fieldPrompt
+                      : promptedField
                         ? "Answer Kyla"
                         : "Speak to Kyla"}
                 </Button>

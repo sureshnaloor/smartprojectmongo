@@ -5392,6 +5392,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  const resolvePurchaseLineItemCode = async (
+    itemType: string,
+    itemCode: unknown,
+    itemDescription: unknown
+  ): Promise<string | null | undefined> => {
+    const existing = typeof itemCode === "string" ? itemCode.trim() : "";
+    if (existing) return existing;
+    const desc = typeof itemDescription === "string" ? itemDescription.trim() : "";
+    if (!desc) return existing || null;
+  if (itemType === "material") {
+      const list = await storage.getMaterialMasters();
+      const hit =
+        list.find((m) => m.materialDescription === desc) ??
+        list.find((m) => m.materialCode === desc);
+      return hit?.materialCode ?? null;
+    }
+    if (itemType === "service") {
+      const list = await storage.getServiceMasters();
+      const hit =
+        list.find((s) => s.serviceDescription === desc) ??
+        list.find((s) => s.serviceCode === desc);
+      return hit?.serviceCode ?? null;
+    }
+    if (itemType === "rental_equipment") {
+      const list = await storage.getRentalEquipmentList();
+      const hit =
+        list.find((e) => e.equipmentName === desc) ??
+        list.find((e) => e.equipmentNumber === desc);
+      return hit?.equipmentNumber ?? null;
+    }
+    if (itemType === "tools") {
+      const list = await storage.getToolMasters();
+      const hit = list.find((t) => t.name === desc) ?? list.find((t) => t.toolNumber === desc);
+      return hit?.toolNumber ?? null;
+    }
+    return null;
+  };
+
+  const enrichPurchaseOrderItemRaw = async (raw: Record<string, unknown>) => {
+    const itemType = String(raw.itemType ?? "");
+    const itemCode = await resolvePurchaseLineItemCode(
+      itemType,
+      raw.itemCode,
+      raw.itemDescription
+    );
+    if (itemCode) return { ...raw, itemCode };
+    return raw;
+  };
+
   const parsePurchaseOrderItem = (raw: Record<string, unknown>, poId: number, lineNumber: number) =>
     insertPurchaseOrderItemSchema.parse({
       ...raw,
@@ -5452,11 +5501,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       res.json(
-        prs.map((pr) => ({
-          ...pr,
-          itemCount: (itemsByPr.get(pr.id) ?? []).length,
-          openItemCount: (itemsByPr.get(pr.id) ?? []).filter((i) => i.status !== "converted").length,
-        }))
+        prs.map((pr) => {
+          const prItems = itemsByPr.get(pr.id) ?? [];
+          return {
+            ...pr,
+            itemCount: prItems.length,
+            openItemCount: prItems.filter((i) => i.status !== "converted").length,
+            items: prItems.map((i) => ({
+              id: i.id,
+              lineNumber: i.lineNumber,
+              itemCode: i.itemCode,
+              itemDescription: i.itemDescription,
+              projectId: i.projectId ?? null,
+              wpId: i.wpId ?? null,
+              status: i.status,
+            })),
+          };
+        })
       );
     } catch (err) {
       handleError(err, res);
@@ -5472,7 +5533,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!pr) return res.status(404).json({ message: "Purchase requisition not found" });
 
       const items = await storage.getPurchaseRequisitionItems(id);
-      res.json({ requisition: pr, items });
+      const enrichedItems = await Promise.all(
+        items.map(async (item) => {
+          const code = await resolvePurchaseLineItemCode(
+            String(pr.requisitionType ?? "material"),
+            item.itemCode,
+            item.itemDescription
+          );
+          return code && !String(item.itemCode ?? "").trim()
+            ? { ...item, itemCode: code }
+            : item;
+        })
+      );
+      res.json({ requisition: pr, items: enrichedItems });
     } catch (err) {
       handleError(err, res);
     }
@@ -5492,15 +5565,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const headerData = insertPurchaseRequisitionSchema.parse(header);
       const parsedItems =
         items && Array.isArray(items)
-          ? items.map((raw, index) => {
-              const item = parsePurchaseRequisitionItem(
-                raw,
-                0,
-                raw.lineNumber != null ? Number(raw.lineNumber) : index + 1
-              );
-              const { prId: _prId, ...rest } = item;
-              return rest;
-            })
+          ? await Promise.all(
+              items.map(async (raw, index) => {
+                const itemCode = await resolvePurchaseLineItemCode(
+                  headerData.requisitionType,
+                  raw.itemCode,
+                  raw.itemDescription
+                );
+                const enriched = itemCode ? { ...raw, itemCode } : raw;
+                const item = parsePurchaseRequisitionItem(
+                  enriched,
+                  0,
+                  enriched.lineNumber != null ? Number(enriched.lineNumber) : index + 1
+                );
+                const { prId: _prId, ...rest } = item;
+                return rest;
+              })
+            )
           : [];
 
       const created = await storage.createPurchaseRequisition(headerData, parsedItems);
@@ -5536,15 +5617,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const parsedItems =
         body.items && Array.isArray(body.items)
-          ? body.items.map((raw, index) => {
-              const item = parsePurchaseRequisitionItem(
-                raw,
-                id,
-                raw.lineNumber != null ? Number(raw.lineNumber) : index + 1
-              );
-              const { prId: _prId, ...rest } = item;
-              return rest;
-            })
+          ? await Promise.all(
+              body.items.map(async (raw, index) => {
+                const itemCode = await resolvePurchaseLineItemCode(
+                  existing.requisitionType,
+                  raw.itemCode,
+                  raw.itemDescription
+                );
+                const enriched = itemCode ? { ...raw, itemCode } : raw;
+                const item = parsePurchaseRequisitionItem(
+                  enriched,
+                  id,
+                  enriched.lineNumber != null ? Number(enriched.lineNumber) : index + 1
+                );
+                const { prId: _prId, ...rest } = item;
+                return rest;
+              })
+            )
           : undefined;
 
       const updated = await storage.updatePurchaseRequisition(id, headerUpdates, parsedItems);
@@ -5597,7 +5686,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const filtered = itemTypeFilter
         ? result.filter((o) => o.primaryItemType === itemTypeFilter)
         : result;
-      res.json(filtered);
+      res.json(
+        filtered.map((o) => ({
+          ...o,
+          items: (itemsByPo.get(o.id) ?? []).map((i) => ({
+            id: i.id,
+            lineNumber: i.lineNumber,
+            itemType: i.itemType,
+            itemCode: i.itemCode ?? null,
+            itemDescription: i.itemDescription,
+            projectId: i.projectId ?? null,
+            wpId: i.wpId ?? null,
+          })),
+        }))
+      );
     } catch (err) {
       handleError(err, res);
     }
@@ -5616,8 +5718,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const items = await storage.getPurchaseOrderItems(id);
+      const enrichedItems = await Promise.all(
+        items.map(async (item) => {
+          const code = await resolvePurchaseLineItemCode(
+            String(item.itemType ?? ""),
+            item.itemCode,
+            item.itemDescription
+          );
+          return code && !String(item.itemCode ?? "").trim()
+            ? { ...item, itemCode: code }
+            : item;
+        })
+      );
       const attachments = await storage.getPurchaseOrderAttachments(id);
-      res.json({ order, items, attachments });
+      res.json({ order, items: enrichedItems, attachments });
     } catch (err) {
       handleError(err, res);
     }
@@ -5636,11 +5750,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const headerData = insertPurchaseOrderSchema.parse(header);
       const parsedItems =
         items && Array.isArray(items)
-          ? items.map((raw, index) => {
-              const item = parsePurchaseOrderItem(raw, 0, raw.lineNumber != null ? Number(raw.lineNumber) : index + 1);
-              const { poId: _poId, ...rest } = item;
-              return rest;
-            })
+          ? await Promise.all(
+              items.map(async (raw, index) => {
+                const enriched = await enrichPurchaseOrderItemRaw(raw);
+                const item = parsePurchaseOrderItem(
+                  enriched,
+                  0,
+                  enriched.lineNumber != null ? Number(enriched.lineNumber) : index + 1
+                );
+                const { poId: _poId, ...rest } = item;
+                return rest;
+              })
+            )
           : [];
 
       const createdOrder = await storage.createPurchaseOrder(headerData, parsedItems);
@@ -5674,7 +5795,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         vendor?: string;
         remarks?: string | null;
         prId?: number | null;
+        vendorCode?: string | null;
         deliveryTerms?: string | null;
+        deliveryMode?: string | null;
         incoterms?: string | null;
         paymentTerms?: string | null;
         paymentMode?: string | null;
@@ -5684,20 +5807,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (body.poNumber !== undefined) headerUpdates.poNumber = body.poNumber;
       if (body.poDate !== undefined) headerUpdates.poDate = body.poDate;
       if (body.vendor !== undefined) headerUpdates.vendor = body.vendor;
+      if (body.vendorCode !== undefined) headerUpdates.vendorCode = body.vendorCode;
       if (body.remarks !== undefined) headerUpdates.remarks = body.remarks;
       if (body.prId !== undefined) headerUpdates.prId = body.prId;
       if (body.deliveryTerms !== undefined) headerUpdates.deliveryTerms = body.deliveryTerms;
+      if (body.deliveryMode !== undefined) headerUpdates.deliveryMode = body.deliveryMode;
       if (body.incoterms !== undefined) headerUpdates.incoterms = body.incoterms;
       if (body.paymentTerms !== undefined) headerUpdates.paymentTerms = body.paymentTerms;
       if (body.paymentMode !== undefined) headerUpdates.paymentMode = body.paymentMode;
 
       const parsedItems =
         body.items && Array.isArray(body.items)
-          ? body.items.map((raw, index) => {
-              const item = parsePurchaseOrderItem(raw, id, raw.lineNumber != null ? Number(raw.lineNumber) : index + 1);
-              const { poId: _poId, ...rest } = item;
-              return rest;
-            })
+          ? await Promise.all(
+              body.items.map(async (raw, index) => {
+                const enriched = await enrichPurchaseOrderItemRaw(raw);
+                const item = parsePurchaseOrderItem(
+                  enriched,
+                  id,
+                  enriched.lineNumber != null ? Number(enriched.lineNumber) : index + 1
+                );
+                const { poId: _poId, ...rest } = item;
+                return rest;
+              })
+            )
           : undefined;
 
       const updated = await storage.updatePurchaseOrder(id, headerUpdates, parsedItems);

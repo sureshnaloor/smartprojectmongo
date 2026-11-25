@@ -9,11 +9,14 @@ export function useFilteredRows<T>(
     type?: (row: T, type: string) => boolean;
     category?: (row: T, category: string) => boolean;
     status?: (row: T, status: string) => boolean;
+    materialClass?: (row: T, materialClass: string) => boolean;
   }
 ): T[] {
   return useMemo(() => {
+    const materialClass = filters.materialClass ?? "all";
     return rows.filter((row) => {
       if (filters.search && !matchers.search(row, filters.search.toLowerCase())) return false;
+      if (materialClass !== "all" && matchers.materialClass && !matchers.materialClass(row, materialClass)) return false;
       if (filters.type !== "all" && matchers.type && !matchers.type(row, filters.type)) return false;
       if (filters.category !== "all" && matchers.category && !matchers.category(row, filters.category)) return false;
       if (filters.status !== "all" && matchers.status && !matchers.status(row, filters.status)) return false;
@@ -38,6 +41,9 @@ export function typeBadgeStyle(label: string): { bg: string; text: string } {
     equipment: { bg: "rgba(30,58,95,0.12)", text: "#1e3a5f" },
     Heavy: { bg: "rgba(30,58,95,0.12)", text: "#1e3a5f" },
     Light: { bg: "rgba(100,116,139,0.12)", text: "#64748b" },
+    Common: { bg: "rgba(16,185,129,0.12)", text: "#059669" },
+    MRP: { bg: "rgba(59,130,246,0.12)", text: "#2563eb" },
+    Project: { bg: "rgba(249,115,22,0.12)", text: "#ea580c" },
     Direct: { bg: "rgba(16,185,129,0.12)", text: "#059669" },
     Indirect: { bg: "rgba(249,115,22,0.12)", text: "#ea580c" },
     Standard: { bg: "rgba(59,130,246,0.12)", text: "#2563eb" },

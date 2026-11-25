@@ -87,7 +87,7 @@ export const MASTER_MODAL_CONFIG: Record<GlobalMasterKey, MasterModalConfig> = {
       { key: "subcategory", label: "Material Group", type: "select", required: true, options: [] },
       { key: "unitOfMeasure", label: "Unit of Measure", type: "select", required: true, options: [] },
       { key: "materialClass", label: "Material Class", type: "select", required: true, defaultValue: "common", options: [{ value: "common", label: "Common" }, { value: "mrp", label: "MRP" }, { value: "project", label: "Project" }] },
-      { key: "unitRate", label: "Unit Rate (₹)", type: "currency", required: true, placeholder: "125.90" },
+      { key: "unitRate", label: "Standard Price", type: "currency", required: true, placeholder: "125.90" },
       { key: "leadTime", label: "Lead Time (days)", type: "number", placeholder: "14" },
       { key: "status", label: "Status", type: "toggle", required: true, defaultValue: "active" },
       { key: "remarks", label: "Remarks", type: "text", fullWidth: true },
