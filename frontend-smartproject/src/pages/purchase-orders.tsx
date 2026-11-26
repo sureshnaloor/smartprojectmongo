@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -143,6 +143,7 @@ interface RentalEquipmentMaster {
 interface ProjectSummary {
   id: number;
   name: string;
+  projectVersion?: string | null;
 }
 
 interface WorkPackageSummary {
@@ -181,6 +182,11 @@ interface PurchaseOrderItemInput {
   wpId?: string;
   longDescription?: string;
   prItemId?: number;
+  serviceStartDate?: string;
+  serviceEndDate?: string;
+  hireMonths?: string;
+  headcount?: string;
+  rentalDisplayName?: string;
 }
 
 export default function PurchaseOrdersPage() {
@@ -485,6 +491,11 @@ export default function PurchaseOrdersPage() {
       wpId: number | null;
       longDescription: string | null;
       prItemId: number | null;
+      serviceStartDate?: string | null;
+      serviceEndDate?: string | null;
+      hireMonths?: number | null;
+      headcount?: number | null;
+      rentalDisplayName?: string | null;
     }>;
     attachments?: PurchaseOrderAttachment[];
   } | null>({
@@ -635,7 +646,7 @@ export default function PurchaseOrdersPage() {
         setItems(
       its.length > 0
         ? its.map((i) => {
-            const row = {
+            const row: PurchaseOrderItemInput = {
               itemType: (i.itemType as PurchaseOrderItemInput["itemType"]) || "",
               itemCode: (i as { itemCode?: string }).itemCode ?? "",
               itemDescription: i.itemDescription ?? "",
@@ -649,6 +660,11 @@ export default function PurchaseOrdersPage() {
             wpId: i.wpId != null ? String(i.wpId) : undefined,
             longDescription: i.longDescription ?? "",
             prItemId: i.prItemId ?? undefined,
+            serviceStartDate: i.serviceStartDate ?? "",
+            serviceEndDate: i.serviceEndDate ?? "",
+            hireMonths: i.hireMonths != null ? String(i.hireMonths) : "",
+            headcount: i.headcount != null ? String(i.headcount) : "",
+            rentalDisplayName: i.rentalDisplayName ?? "",
             };
             row.itemCode =
               resolvePoLineItemCode(row, procurementMasters) || row.itemCode;
@@ -769,6 +785,28 @@ export default function PurchaseOrdersPage() {
     reader.readAsText(file);
   };
 
+  const rentalPayload = (item: PurchaseOrderItemInput) => {
+    if (item.itemType !== "rental_employee" && item.itemType !== "rental_equipment") return {};
+    if (!item.serviceStartDate || !item.serviceEndDate) {
+      throw new Error("Rental lines need a service start and end date so the calendar can be planned.");
+    }
+    const hireMonths = Number(item.hireMonths);
+    if (!(hireMonths > 0)) {
+      throw new Error("Rental lines need hire months. 26 working days is one month.");
+    }
+    const headcount = item.headcount ? Number(item.headcount) : 1;
+    if (!Number.isInteger(headcount) || headcount < 1) {
+      throw new Error("Headcount must be a whole number of people or machines.");
+    }
+    return {
+      serviceStartDate: item.serviceStartDate,
+      serviceEndDate: item.serviceEndDate,
+      hireMonths,
+      headcount,
+      rentalDisplayName: item.rentalDisplayName?.trim() || null,
+    };
+  };
+
   const createOrderMutation = useMutation({
     mutationFn: async () => {
       if (!header.poNumber || !header.poDate || !header.vendor) {
@@ -797,6 +835,7 @@ export default function PurchaseOrdersPage() {
             wpId: i.wpId ? Number(i.wpId) : undefined,
             longDescription: i.longDescription?.slice(0, 1000) || undefined,
             prItemId: i.prItemId,
+            ...rentalPayload(i),
           };
         });
 
@@ -866,6 +905,7 @@ export default function PurchaseOrdersPage() {
             wpId: i.wpId ? Number(i.wpId) : undefined,
             longDescription: i.longDescription?.slice(0, 1000) || undefined,
             prItemId: i.prItemId,
+            ...rentalPayload(i),
           };
         });
       const res = await apiRequest("PATCH", `/api/purchase-orders/${selectedOrderId}`, {
@@ -1593,6 +1633,8 @@ export default function PurchaseOrdersPage() {
               </p>
               <p className="text-xs text-zinc-500">
                 Use the table below or upload a CSV to populate items.
+                {(filterItemType === "rental_employee" || filterItemType === "rental_equipment") &&
+                  " Rental lines need service start and end, hire months (26 working days is one month), and a name or “To be named later”. Saving the PO opens a calendar for each person or machine."}
               </p>
               <p className="text-[11px] text-zinc-500">
                 CSV headers: itemType, itemDescription, quantity, unitOfMeasure,
@@ -1670,8 +1712,10 @@ export default function PurchaseOrdersPage() {
                     const t = q * p;
                     return t === 0 ? "" : t.toFixed(2);
                   })();
+                  const rentalLine = item.itemType === "rental_employee" || item.itemType === "rental_equipment";
                   return (
-                    <TableRow key={idx} className="align-top hover:bg-zinc-50/80">
+                    <Fragment key={idx}>
+                    <TableRow className="align-top hover:bg-zinc-50/80">
                       <TableCell className="px-1.5 py-1.5 text-[11px] text-zinc-500 tabular-nums">
                         {idx + 1}
                       </TableCell>
@@ -1795,7 +1839,7 @@ export default function PurchaseOrdersPage() {
                           }}
                         >
                           <option value="">—</option>
-                          {projects.map((p) => (
+                          {projects.filter((p) => (p.projectVersion || "execution") === "execution" || String(p.id) === String(item.projectId ?? "")).map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name}
                             </option>
@@ -1852,6 +1896,72 @@ export default function PurchaseOrdersPage() {
                         </Button>
                       </TableCell>
                     </TableRow>
+                    {rentalLine && (
+                      <TableRow className="bg-amber-50/50">
+                        <TableCell colSpan={20} className="px-2 py-2">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <label className="text-[11px] text-zinc-600">
+                              Service start
+                              <Input
+                                type="date"
+                                required
+                                value={item.serviceStartDate ?? ""}
+                                onChange={(e) => updateItem(idx, { serviceStartDate: e.target.value })}
+                                className={poLineInput + " mt-1 w-[8.5rem]"}
+                              />
+                            </label>
+                            <label className="text-[11px] text-zinc-600">
+                              Service end
+                              <Input
+                                type="date"
+                                required
+                                value={item.serviceEndDate ?? ""}
+                                onChange={(e) => updateItem(idx, { serviceEndDate: e.target.value })}
+                                className={poLineInput + " mt-1 w-[8.5rem]"}
+                              />
+                            </label>
+                            <label className="text-[11px] text-zinc-600">
+                              Months
+                              <Input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                required
+                                value={item.hireMonths ?? ""}
+                                onChange={(e) => updateItem(idx, { hireMonths: e.target.value })}
+                                className={poLineInput + " mt-1 w-[5rem]"}
+                                placeholder="1"
+                              />
+                            </label>
+                            <label className="text-[11px] text-zinc-600">
+                              Headcount
+                              <Input
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={item.headcount ?? ""}
+                                onChange={(e) => updateItem(idx, { headcount: e.target.value })}
+                                className={poLineInput + " mt-1 w-[5rem]"}
+                                placeholder="1"
+                              />
+                            </label>
+                            <label className="text-[11px] text-zinc-600">
+                              {item.itemType === "rental_employee" ? "Person" : "Machine"}
+                              <Input
+                                value={item.rentalDisplayName ?? ""}
+                                onChange={(e) => updateItem(idx, { rentalDisplayName: e.target.value })}
+                                className={poLineInput + " mt-1 w-[14rem]"}
+                                placeholder="To be named later"
+                              />
+                            </label>
+                            <p className="max-w-md text-[11px] text-zinc-500">
+                              One weekend day is off each week. 26 working days is one month. The calendar is created when the PO is saved. Project assignment is completed on the rental calendar.
+                            </p>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    </Fragment>
                   );
                 })}
               </TableBody>

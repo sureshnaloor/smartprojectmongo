@@ -3501,9 +3501,14 @@ export class DatabaseStorage {
         totalQuantityRequired: number;
         allocations: Array<{
           allocationId: number;
+          source: "work_package";
+          level: "activity" | "work_package" | "wbs" | "project";
           projectId: number;
           projectName: string;
-          wpId: number;
+          wbsItemId: number | null;
+          wbsCode: string | null;
+          wbsName: string | null;
+          wpId: number | null;
           wpCode: string;
           wpName: string;
           projectActivityId: number | null;
@@ -3521,7 +3526,7 @@ export class DatabaseStorage {
       .toArray()) as WorkPackageMaterial[];
 
     const projectIds = [...new Set(allocationRows.map((r) => r.projectId))];
-    const wpIds = [...new Set(allocationRows.map((r) => r.wpId))];
+    const wpIds = [...new Set(allocationRows.map((r) => r.wpId).filter((id): id is number => id != null))];
     const actIds = [
       ...new Set(
         allocationRows
@@ -3542,17 +3547,35 @@ export class DatabaseStorage {
         : [],
     ]);
 
+    const wbsIds = [
+      ...new Set(
+        [
+          ...wps.map((w: { wbsItemId?: number }) => w.wbsItemId),
+          ...allocationRows.map((r) => r.wbsItemId),
+        ].filter((id): id is number => id != null)
+      ),
+    ];
+    const wbsRows = wbsIds.length
+      ? await db.collection("wbs_items").find({ id: { $in: wbsIds } }).toArray()
+      : [];
+
     const projectById = new Map(projects.map((p: { id: number; name?: string }) => [p.id, p]));
     const wpById = new Map(
-      wps.map((w: { id: number; code?: string; name?: string }) => [w.id, w])
+      wps.map((w: { id: number; code?: string; name?: string; wbsItemId?: number }) => [w.id, w])
     );
     const actById = new Map(acts.map((a: { id: number; name?: string }) => [a.id, a]));
+    const wbsById = new Map(wbsRows.map((w: { id: number; code?: string; name?: string }) => [w.id, w]));
 
     type Alloc = {
       allocationId: number;
+      source: "work_package";
+      level: "activity" | "work_package" | "wbs" | "project";
       projectId: number;
       projectName: string;
-      wpId: number;
+      wbsItemId: number | null;
+      wbsCode: string | null;
+      wbsName: string | null;
+      wpId: number | null;
       wpCode: string;
       wpName: string;
       projectActivityId: number | null;
@@ -3569,19 +3592,33 @@ export class DatabaseStorage {
       const ev = parseFloat(String(row.estimatedValue ?? "0"));
       const estimatedValue = Number.isFinite(ev) ? ev : 0;
       const project = projectById.get(row.projectId);
-      const wp = wpById.get(row.wpId);
+      const wp = row.wpId != null ? wpById.get(row.wpId) : undefined;
       const actId = row.projectActivityId ?? null;
       const act = actId != null ? actById.get(actId) : undefined;
+      const wbsId = row.wbsItemId ?? (wp as { wbsItemId?: number } | undefined)?.wbsItemId ?? null;
+      const wbs = wbsId != null ? wbsById.get(wbsId) : undefined;
+      const level: Alloc["level"] = actId != null
+        ? "activity"
+        : row.wpId != null
+          ? "work_package"
+          : wbsId != null
+            ? "wbs"
+            : "project";
 
       const cur = byMaterial.get(row.materialId) ?? { total: 0, allocations: [] as Alloc[] };
       cur.total += qty;
       cur.allocations.push({
         allocationId: row.id,
+        source: "work_package",
+        level,
         projectId: row.projectId,
         projectName: (project as { name?: string })?.name ?? `Project #${row.projectId}`,
-        wpId: row.wpId,
-        wpCode: (wp as { code?: string })?.code ?? String(row.wpId),
-        wpName: (wp as { name?: string })?.name ?? `WP #${row.wpId}`,
+        wbsItemId: wbsId,
+        wbsCode: (wbs as { code?: string } | undefined)?.code ?? null,
+        wbsName: (wbs as { name?: string } | undefined)?.name ?? null,
+        wpId: row.wpId ?? null,
+        wpCode: row.wpId != null ? ((wp as { code?: string } | undefined)?.code ?? String(row.wpId)) : "",
+        wpName: row.wpId != null ? ((wp as { name?: string } | undefined)?.name ?? `WP #${row.wpId}`) : "",
         projectActivityId: actId,
         activityName: actId != null ? (act as { name?: string })?.name ?? `Activity #${actId}` : null,
         quantity: qty,

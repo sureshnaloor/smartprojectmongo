@@ -127,6 +127,7 @@ import AllocationEquipment from "@/pages/allocation-equipment";
 import AllocationRentalManpower from "@/pages/allocation-rental-manpower";
 import AllocationRentalEquipment from "@/pages/allocation-rental-equipment";
 import AllocationTools from "@/pages/allocation-tools";
+import ResourceCalendarsPage from "@/pages/resource-calendars";
 import TimesheetsPage from "@/pages/timesheets";
 import AdminDemoRequests from "@/pages/admin-demo-requests";
 
@@ -763,6 +764,16 @@ function Router() {
           <EmployeeMasterRental />
         </EmployeeMasterLayout>
       </Route>
+      <Route path="/employee-master/calendars">
+        <EmployeeMasterLayout>
+          <ResourceCalendarsPage kind="employee" lockKind />
+        </EmployeeMasterLayout>
+      </Route>
+      <Route path="/employee-master/rental-calendars">
+        <EmployeeMasterLayout>
+          <ResourceCalendarsPage kind="rental_employee" lockKind />
+        </EmployeeMasterLayout>
+      </Route>
       <Route path="/employee-master">
         <EmployeeMasterLayout>
           <EmployeeMaster />
@@ -792,6 +803,16 @@ function Router() {
       </Route>
       <Route path="/equipment-master/manufacturers" component={EquipmentMasterManufacturers} />
       <Route path="/equipment-master/equipment-types" component={EquipmentMasterTypes} />
+      <Route path="/equipment-master/calendars">
+        <EquipmentMasterLayout>
+          <ResourceCalendarsPage kind="equipment" lockKind />
+        </EquipmentMasterLayout>
+      </Route>
+      <Route path="/equipment-master/rental-calendars">
+        <EquipmentMasterLayout>
+          <ResourceCalendarsPage kind="rental_equipment" lockKind />
+        </EquipmentMasterLayout>
+      </Route>
       <Route path="/equipment-master">
         <EquipmentMasterLayout>
           <EquipmentMaster />
@@ -877,6 +898,11 @@ function Router() {
       <Route path="/timesheets">
         <MasterLayout>
           <TimesheetsPage />
+        </MasterLayout>
+      </Route>
+      <Route path="/resource-calendars">
+        <MasterLayout>
+          <ResourceCalendarsPage />
         </MasterLayout>
       </Route>
 

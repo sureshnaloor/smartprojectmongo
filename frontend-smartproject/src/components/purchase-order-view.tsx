@@ -44,6 +44,11 @@ interface PurchaseOrderItem {
   projectId: number | null;
   wpId: number | null;
   longDescription?: string | null;
+  serviceStartDate?: string | null;
+  serviceEndDate?: string | null;
+  hireMonths?: number | null;
+  headcount?: number | null;
+  rentalDisplayName?: string | null;
 }
 
 interface Vendor {
@@ -223,7 +228,14 @@ function ScreenViewContent({
                 <TableRow key={item.id ?? item.lineNumber}>
                   <TableCell>{item.lineNumber}</TableCell>
                   <TableCell>{itemTypeLabel(item.itemType)}</TableCell>
-                  <TableCell className="max-w-[200px]">{item.itemDescription}</TableCell>
+                  <TableCell className="max-w-[200px]">
+                    {item.itemDescription}
+                    {(item.itemType === "rental_employee" || item.itemType === "rental_equipment") && (
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        {item.rentalDisplayName || "To be named later"} · {item.serviceStartDate ?? "—"} to {item.serviceEndDate ?? "—"} · {item.hireMonths ?? "—"} month(s) · {item.headcount ?? 1} slot(s)
+                      </p>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right">{item.quantity}</TableCell>
                   <TableCell>{item.unitOfMeasure}</TableCell>
                   <TableCell className="text-right">{formatMoney(item.unitPrice)}</TableCell>
@@ -302,7 +314,14 @@ function PrintViewContent({
           {items.map((item) => (
             <tr key={item.id ?? item.lineNumber} className="border-b border-zinc-200">
               <td className="py-2 align-top">{item.lineNumber}</td>
-              <td className="py-2 align-top pr-4">{item.itemDescription}</td>
+              <td className="py-2 align-top pr-4">
+                {item.itemDescription}
+                {(item.itemType === "rental_employee" || item.itemType === "rental_equipment") && (
+                  <div className="text-[11px] text-zinc-500">
+                    {item.rentalDisplayName || "To be named later"} · {item.serviceStartDate ?? "—"} to {item.serviceEndDate ?? "—"} · {item.hireMonths ?? "—"} month(s)
+                  </div>
+                )}
+              </td>
               <td className="py-2 align-top">{itemTypeLabel(item.itemType)}</td>
               <td className="py-2 text-right align-top">{item.quantity}</td>
               <td className="py-2 align-top">{item.unitOfMeasure}</td>

@@ -39,6 +39,7 @@ const ALLOCATION: { label: string; href: string }[] = [
   { label: "Rental Equipment", href: "/allocation/rental-equipment" },
   { label: "Tools", href: "/allocation/tools" },
   { label: "Timesheets", href: "/timesheets" },
+  { label: "Resource calendars", href: "/resource-calendars" },
 ];
 
 const REPORTS: { label: string; href: string }[] = [

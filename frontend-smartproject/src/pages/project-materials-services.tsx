@@ -586,7 +586,11 @@ export default function ProjectMaterialsServices() {
       .filter((r) => r.materialId === selectedMaterial.id)
       .map((r) => {
         const wp = workPackages.find((w) => w.id === r.wpId);
-        return { wpName: wp?.name ?? `WP ${r.wpId}`, quantity: r.quantity, amount: r.estimatedValue };
+        const fromPo = r.source === "purchase_order";
+        const wpName = fromPo
+          ? `${r.poNumber ?? "PO"}${r.wbsCode ? ` · ${r.wbsCode}` : ""}${wp ? ` · ${wp.code}` : ""}`
+          : wp?.name ?? `WP ${r.wpId}`;
+        return { wpName, quantity: r.quantity, amount: r.estimatedValue };
       });
   }, [selectedMaterial, wpMaterials, workPackages]);
 

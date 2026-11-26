@@ -767,7 +767,8 @@ export type ServiceMaster = InsertServiceMaster & { id: number; createdAt: Date;
 // --- Work Package Materials/Services ---
 export const insertWorkPackageMaterialSchema = z.object({
   projectId: z.number(),
-  wpId: z.number(),
+  wpId: z.number().optional().nullable(),
+  wbsItemId: z.number().optional().nullable(),
   projectActivityId: z.number().optional().nullable(),
   materialId: z.number(),
   quantity: z.union([z.string(), z.number()]).transform((v) => (typeof v === 'number' ? String(v) : v)),
@@ -856,6 +857,27 @@ export const insertPurchaseOrderItemSchema = z.object({
   wpId: z.number().optional().nullable(),
   longDescription: z.string().max(1000).optional().nullable(),
   prItemId: z.number().optional().nullable(),
+  /** Rental hire window. One month is 26 working days, with one weekend day off each week. */
+  serviceStartDate: z.preprocess(
+    (value) => (value === "" || value === undefined ? null : value),
+    z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional()
+  ),
+  serviceEndDate: z.preprocess(
+    (value) => (value === "" || value === undefined ? null : value),
+    z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional()
+  ),
+  hireMonths: z.preprocess(
+    (value) => (value === "" || value === undefined ? null : value),
+    z.union([z.null(), z.coerce.number().positive()]).optional()
+  ),
+  headcount: z.preprocess(
+    (value) => (value === "" || value === undefined ? null : value),
+    z.union([z.null(), z.coerce.number().int().positive()]).optional()
+  ),
+  rentalDisplayName: z.preprocess(
+    (value) => (value === "" || value === undefined ? null : value),
+    z.string().max(120).nullable().optional()
+  ),
 });
 export type InsertPurchaseOrderItem = z.infer<typeof insertPurchaseOrderItemSchema>;
 export type PurchaseOrderItem = InsertPurchaseOrderItem & { id: number; createdAt: Date; updatedAt: Date };
@@ -1168,6 +1190,61 @@ export const insertCalendarHolidaySchema = z.object({
 export type InsertCalendarHoliday = z.infer<typeof insertCalendarHolidaySchema>;
 export type CalendarHoliday = InsertCalendarHoliday & { id: number; createdAt: Date; updatedAt: Date };
 
+// --- Individual calendars for own employees and own equipment ---
+// Weekends and mandatory holidays stay on the company calendar.
+// These collections store only what differs per person or machine:
+// deployment (direct vs head-office), absence ranges, and where usable days are assigned.
+export const resourceCalendarEntityType = z.enum([
+  "employee",
+  "equipment",
+  "rental_employee",
+  "rental_equipment",
+]);
+export type ResourceCalendarEntityType = z.infer<typeof resourceCalendarEntityType>;
+
+export const resourceDeploymentSchema = z.enum(["direct", "overhead"]);
+export type ResourceDeployment = z.infer<typeof resourceDeploymentSchema>;
+
+export const employeeAbsenceKind = z.enum(["vacation", "sick"]);
+export const equipmentAbsenceKind = z.enum(["maintenance", "breakdown"]);
+export const resourceAbsenceKind = z.enum(["vacation", "sick", "maintenance", "breakdown"]);
+export type ResourceAbsenceKind = z.infer<typeof resourceAbsenceKind>;
+
+const isoDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date as YYYY-MM-DD");
+
+export const updateResourceDeploymentSchema = z.object({
+  deployment: resourceDeploymentSchema,
+});
+
+export const insertResourceUnavailabilitySchema = z
+  .object({
+    kind: resourceAbsenceKind,
+    startDate: isoDaySchema,
+    endDate: isoDaySchema,
+    note: z.string().max(500).optional().nullable(),
+  })
+  .refine((data) => data.startDate <= data.endDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  });
+export type InsertResourceUnavailability = z.infer<typeof insertResourceUnavailabilitySchema>;
+
+export const insertResourceCalendarAssignmentSchema = z
+  .object({
+    projectId: z.number().int().positive(),
+    wbsItemId: z.number().int().positive().optional().nullable(),
+    workPackageId: z.number().int().positive().optional().nullable(),
+    projectActivityId: z.number().int().positive().optional().nullable(),
+    startDate: isoDaySchema,
+    endDate: isoDaySchema,
+    note: z.string().max(500).optional().nullable(),
+  })
+  .refine((data) => data.startDate <= data.endDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  });
+export type InsertResourceCalendarAssignment = z.infer<typeof insertResourceCalendarAssignmentSchema>;
+
 // --- Employee master details ---
 export const insertNationalitySchema = z.object({ name: z.string(), description: z.string().optional().nullable() });
 export type InsertNationality = z.infer<typeof insertNationalitySchema>;
@@ -1295,6 +1372,10 @@ export const cities = 'cities';
 export const globalDefaults = 'global_defaults';
 export const defaultCalendar = 'default_calendar';
 export const calendarHolidays = 'calendar_holidays';
+export const resourceCalendarProfiles = 'resource_calendar_profiles';
+export const resourceUnavailability = 'resource_unavailability';
+export const resourceCalendarAssignments = 'resource_calendar_assignments';
+export const rentalCalendarEngagements = 'rental_calendar_engagements';
 export const nationalities = 'nationalities';
 export const employeeTitles = 'employee_titles';
 export const employeePositions = 'employee_positions';

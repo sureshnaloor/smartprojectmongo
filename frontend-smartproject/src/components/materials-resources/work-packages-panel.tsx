@@ -18,6 +18,11 @@ import {
 interface MsAssignmentRow {
   id: number;
   wpId?: number;
+  source?: "purchase_order";
+  poNumber?: string;
+  wbsCode?: string | null;
+  wbsName?: string | null;
+  readOnly?: boolean;
   materialCode?: string;
   materialDescription?: string;
   serviceCode?: string;
@@ -763,16 +768,20 @@ export function WorkPackagesPanel({
                               </td>
                             )}
                             <td className="px-3 py-2 text-right">
-                              <button
-                                type="button"
-                                className="msr-table-cell-mono hover:underline"
-                                onClick={() => {
-                                  if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
-                                  else onEditQty?.(r as MsAssignmentRow);
-                                }}
-                              >
-                                {r.quantity}
-                              </button>
+                              {(r as MsAssignmentRow).source === "purchase_order" ? (
+                                <span className="msr-table-cell-mono">{r.quantity}</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="msr-table-cell-mono hover:underline"
+                                  onClick={() => {
+                                    if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
+                                    else onEditQty?.(r as MsAssignmentRow);
+                                  }}
+                                >
+                                  {r.quantity}
+                                </button>
+                              )}
                             </td>
                             <td className="px-3 py-2 msr-table-cell text-[var(--text-secondary)]">{uom}</td>
                             <td className="px-3 py-2 text-right msr-table-cell-mono">
@@ -794,27 +803,33 @@ export function WorkPackagesPanel({
                               </td>
                             )}
                             <td className="px-3 py-2">
-                              <div className="flex justify-end gap-0.5">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7"
-                                  onClick={() => {
-                                    if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
-                                    else onEditQty?.(r as MsAssignmentRow);
-                                  }}
-                                >
-                                  <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 hover:text-[var(--status-danger)]"
-                                  onClick={() => onDelete(r.id)}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
+                              {(r as MsAssignmentRow).source === "purchase_order" ? (
+                                <span className="msr-meta text-[var(--text-secondary)]">
+                                  PO {(r as MsAssignmentRow).poNumber}
+                                </span>
+                              ) : (
+                                <div className="flex justify-end gap-0.5">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    onClick={() => {
+                                      if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
+                                      else onEditQty?.(r as MsAssignmentRow);
+                                    }}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 hover:text-[var(--status-danger)]"
+                                    onClick={() => onDelete(r.id)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              )}
                             </td>
                           </tr>
                         );
@@ -925,7 +940,11 @@ export function WorkPackagesPanel({
                     return (
                       <tr key={r.id} className="border-t border-[var(--border-subtle)] hover:bg-[var(--bg-cream)]/60">
                         <td className="px-3 py-2 msr-table-cell text-[var(--text-secondary)]">
-                          {wp ? `${wp.code} – ${wp.name}` : "—"}
+                          {wp
+                            ? `${wp.code} – ${wp.name}`
+                            : (r as MsAssignmentRow).source === "purchase_order"
+                              ? `PO ${(r as MsAssignmentRow).poNumber}${(r as MsAssignmentRow).wbsCode ? ` · WBS ${(r as MsAssignmentRow).wbsCode}` : ""}`
+                              : "—"}
                         </td>
                         <td className="px-3 py-2 msr-table-cell">{label}</td>
                         {mode === "resources" && isResourceRow(r) && (
@@ -934,16 +953,20 @@ export function WorkPackagesPanel({
                           </td>
                         )}
                         <td className="px-3 py-2 text-right">
-                          <button
-                            type="button"
-                            className="msr-table-cell-mono hover:underline"
-                            onClick={() => {
-                              if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
-                              else onEditQty?.(r as MsAssignmentRow);
-                            }}
-                          >
-                            {r.quantity}
-                          </button>
+                          {(r as MsAssignmentRow).source === "purchase_order" ? (
+                            <span className="msr-table-cell-mono">{r.quantity}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="msr-table-cell-mono hover:underline"
+                              onClick={() => {
+                                if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
+                                else onEditQty?.(r as MsAssignmentRow);
+                              }}
+                            >
+                              {r.quantity}
+                            </button>
+                          )}
                         </td>
                         <td className="px-3 py-2 msr-table-cell text-[var(--text-secondary)]">{uom}</td>
                         <td className="px-3 py-2 text-right msr-table-cell-mono">
@@ -965,27 +988,31 @@ export function WorkPackagesPanel({
                           </td>
                         )}
                         <td className="px-3 py-2">
-                          <div className="flex justify-end gap-0.5">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={() => {
-                                if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
-                                else onEditQty?.(r as MsAssignmentRow);
-                              }}
-                            >
-                              <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 hover:text-[var(--status-danger)]"
-                              onClick={() => onDelete(r.id)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
+                          {(r as MsAssignmentRow).source === "purchase_order" ? (
+                            <span className="msr-meta text-[var(--text-secondary)]">From PO</span>
+                          ) : (
+                            <div className="flex justify-end gap-0.5">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7"
+                                onClick={() => {
+                                  if (mode === "resources" && isResourceRow(r)) onEditResource?.(r);
+                                  else onEditQty?.(r as MsAssignmentRow);
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 hover:text-[var(--status-danger)]"
+                                onClick={() => onDelete(r.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

@@ -22,6 +22,8 @@ import {
   workingHoursBetween,
 } from "./work-calendar.js";
 import { runResourceOnboarding, getLatestOnboardingSummary } from "./resource-onboarding.js";
+import { registerResourceCalendarRoutes } from "./resource-calendar-routes.js";
+import { assertRentalPoLines, syncRentalCalendarsForPurchaseOrder } from "./rental-calendar.js";
 import {
   canAmendProject,
   copyProjectAsAmendment,
@@ -295,6 +297,126 @@ const handleError = (err: unknown, res: Response) => {
 
   return res.status(500).json({ message: "An unexpected error occurred" });
 };
+
+function poLineMatchesMaterial(
+  line: { itemDescription?: unknown; itemCode?: unknown },
+  row: { materialCode?: unknown; materialDescription?: unknown }
+): boolean {
+  const code = String(row.materialCode ?? "").trim();
+  const itemCode = String(line.itemCode ?? "").trim();
+  if (code && itemCode && itemCode === code) return true;
+  const description = String(line.itemDescription ?? "").trim();
+  if (!description) return false;
+  const materialDescription = String(row.materialDescription ?? "").trim();
+  if (description === materialDescription) return true;
+  if (code && (description === `${code} — ${materialDescription}` || description === `${code} - ${materialDescription}`)) {
+    return true;
+  }
+  if (code && (description.startsWith(`${code} —`) || description.startsWith(`${code} -`))) return true;
+  return false;
+}
+
+type PoAssignedMaterial = {
+  id: number;
+  source: "purchase_order";
+  readOnly: true;
+  poId: number;
+  poNumber: string;
+  materialId: number;
+  projectId: number;
+  projectName: string;
+  wpId: number | null;
+  wpCode: string | null;
+  wpName: string | null;
+  wbsItemId: number | null;
+  wbsCode: string | null;
+  wbsName: string | null;
+  quantity: string;
+  estimatedValue: string;
+  unitPrice: string;
+  materialCode: string;
+  materialDescription: string;
+  uom: string;
+  baseRate: string;
+};
+
+/** Material lines that a purchase order assigns to a project, including when no work package was chosen. */
+async function listPurchaseOrderMaterialAssignments(filter: {
+  projectId?: number;
+  wpId?: number;
+}): Promise<PoAssignedMaterial[]> {
+  const query: Record<string, unknown> = { itemType: "material" };
+  if (filter.projectId != null) query.projectId = filter.projectId;
+  if (filter.wpId != null) query.wpId = filter.wpId;
+  const lines = (await db.collection(purchaseOrderItems).find(query).toArray()) as unknown as Array<Record<string, unknown>>;
+  const assigned = lines.filter((line) => line.projectId != null);
+  if (assigned.length === 0) return [];
+
+  const materials = (await db.collection(materialMaster).find().toArray()) as unknown as Array<Record<string, unknown>>;
+  const poIds = Array.from(new Set(assigned.map((line) => Number(line.poId)).filter((id) => id > 0)));
+  const wpIds = Array.from(new Set(assigned.map((line) => Number(line.wpId)).filter((id) => id > 0)));
+  const orders = poIds.length
+    ? ((await db.collection(purchaseOrders).find({ id: { $in: poIds } }).toArray()) as unknown as Array<Record<string, unknown>>)
+    : [];
+  const workPackages = wpIds.length
+    ? ((await db.collection("work_packages").find({ id: { $in: wpIds } }).toArray()) as unknown as Array<Record<string, unknown>>)
+    : [];
+  const projectIds = Array.from(new Set(assigned.map((line) => Number(line.projectId)).filter((id) => id > 0)));
+  const projects = projectIds.length
+    ? ((await db.collection("projects").find({ id: { $in: projectIds } }).toArray()) as unknown as Array<Record<string, unknown>>)
+    : [];
+  const wbsIds = Array.from(new Set(workPackages.map((wp) => Number(wp.wbsItemId)).filter((id) => id > 0)));
+  const wbsRows = wbsIds.length
+    ? ((await db.collection("wbs_items").find({ id: { $in: wbsIds } }).toArray()) as unknown as Array<Record<string, unknown>>)
+    : [];
+
+  const orderById = new Map<number, Record<string, unknown>>();
+  for (const order of orders) orderById.set(Number(order.id), order);
+  const projectById = new Map<number, Record<string, unknown>>();
+  for (const project of projects) projectById.set(Number(project.id), project);
+  const wpById = new Map<number, Record<string, unknown>>();
+  for (const wp of workPackages) wpById.set(Number(wp.id), wp);
+  const wbsById = new Map<number, Record<string, unknown>>();
+  for (const wbs of wbsRows) wbsById.set(Number(wbs.id), wbs);
+
+  const rows: PoAssignedMaterial[] = [];
+  for (const line of assigned) {
+    const material = materials.find((row) => poLineMatchesMaterial(line, row));
+    if (!material) continue;
+    const order = orderById.get(Number(line.poId));
+    if (!order) continue;
+    const wp = line.wpId != null ? wpById.get(Number(line.wpId)) : undefined;
+    const wbs = wp?.wbsItemId != null ? wbsById.get(Number(wp.wbsItemId)) : undefined;
+    const project = projectById.get(Number(line.projectId));
+    const quantity = Number(line.quantity ?? 0);
+    const unitPrice = Number(line.unitPrice ?? material.baseRate ?? 0);
+    const totalPrice = Number(line.totalPrice ?? (Number.isFinite(quantity * unitPrice) ? quantity * unitPrice : 0));
+    rows.push({
+      id: -Number(line.id),
+      source: "purchase_order",
+      readOnly: true,
+      poId: Number(order.id),
+      poNumber: String(order.poNumber ?? ""),
+      materialId: Number(material.id),
+      projectId: Number(line.projectId),
+      projectName: String(project?.name ?? `Project ${line.projectId}`),
+      wpId: line.wpId != null ? Number(line.wpId) : null,
+      wpCode: wp?.code != null ? String(wp.code) : null,
+      wpName: wp?.name != null ? String(wp.name) : null,
+      wbsItemId: wbs?.id != null ? Number(wbs.id) : null,
+      wbsCode: wbs?.code != null ? String(wbs.code) : null,
+      wbsName: wbs?.name != null ? String(wbs.name) : null,
+      quantity: String(Number.isFinite(quantity) ? quantity : 0),
+      estimatedValue: String(Number.isFinite(totalPrice) ? totalPrice : 0),
+      unitPrice: String(Number.isFinite(unitPrice) ? unitPrice : 0),
+      materialCode: String(material.materialCode ?? ""),
+      materialDescription: String(material.materialDescription ?? ""),
+      uom: String(material.uom ?? line.unitOfMeasure ?? ""),
+      baseRate: String(material.baseRate ?? unitPrice),
+    });
+  }
+  return rows;
+}
 
 async function enrichWorkPackageMaterials(rows: Array<Record<string, unknown>>) {
   const materials = await db.collection(materialMaster).find().toArray();
@@ -5459,6 +5581,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       preferredVendorCodes: Array.isArray(raw.preferredVendorCodes) ? raw.preferredVendorCodes : [],
     });
 
+  const assertProcurementProjectsAreExecution = async (items: Array<{ projectId?: number | null }>) => {
+    const ids = Array.from(new Set(
+      items.map((item) => item.projectId).filter((id): id is number => typeof id === "number" && id > 0)
+    ));
+    if (ids.length === 0) return;
+    const projects = (await db.collection("projects").find({ id: { $in: ids } }).toArray()) as unknown as Array<Record<string, unknown>>;
+    for (const project of projects) {
+      const version = String(project.projectVersion || "execution");
+      if (version === "execution") continue;
+      throw new Error(
+        `A purchase requisition or purchase order can only name an execution project. ${String(project.name ?? "This project")} is a ${version} project.`
+      );
+    }
+  };
+
   const markPoPrItemsConverted = async (
     poId: number,
     items: Array<{ prItemId?: number | null }>
@@ -5584,6 +5721,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             )
           : [];
 
+      await assertProcurementProjectsAreExecution(parsedItems);
       const created = await storage.createPurchaseRequisition(headerData, parsedItems);
       res.status(201).json(created);
     } catch (err) {
@@ -5636,6 +5774,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             )
           : undefined;
 
+      if (parsedItems) await assertProcurementProjectsAreExecution(parsedItems);
       const updated = await storage.updatePurchaseRequisition(id, headerUpdates, parsedItems);
       res.json(updated);
     } catch (err) {
@@ -5764,8 +5903,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
             )
           : [];
 
+      assertRentalPoLines(parsedItems);
+      await assertProcurementProjectsAreExecution(parsedItems);
       const createdOrder = await storage.createPurchaseOrder(headerData, parsedItems);
       await markPoPrItemsConverted(createdOrder.id, parsedItems);
+      await syncRentalCalendarsForPurchaseOrder(createdOrder.id);
       res.status(201).json(createdOrder);
     } catch (err) {
       handleError(err, res);
@@ -5832,9 +5974,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             )
           : undefined;
 
+      if (parsedItems) {
+        assertRentalPoLines(parsedItems);
+        await assertProcurementProjectsAreExecution(parsedItems);
+      }
       const updated = await storage.updatePurchaseOrder(id, headerUpdates, parsedItems);
       if (parsedItems) {
         await markPoPrItemsConverted(id, parsedItems);
+        await syncRentalCalendarsForPurchaseOrder(id);
       }
       res.json(updated);
     } catch (err) {
@@ -5865,8 +6012,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return rest;
       });
 
+      assertRentalPoLines(parsedItems);
+      await assertProcurementProjectsAreExecution(parsedItems);
       const inserted = await storage.bulkCreatePurchaseOrderItems(poId, parsedItems);
       await markPoPrItemsConverted(poId, parsedItems);
+      await syncRentalCalendarsForPurchaseOrder(poId);
       res.status(201).json(inserted);
     } catch (err) {
       handleError(err, res);
@@ -6475,6 +6625,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerCorrespondenceRoutes(app, db, "internal-correspondence", "internal-correspondence", handleError);
   registerWikiRecordRoutes(app, handleError);
   registerCashflowRoutes(app, handleError);
+  await registerResourceCalendarRoutes(app, handleError);
 
   // Request For Inspection routes
   app.post("/api/projects/:projectId/request-for-inspection/upload", async (req: Request, res: Response) => {
@@ -8380,21 +8531,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
           : [];
       const orderById = new Map(orderRows.map((o: { id: number }) => [o.id, o]));
 
-      const lineMatchesMaterial = (
-        itemDescription: string,
-        row: { materialCode: string; materialDescription: string }
-      ): boolean => {
-        const d = (itemDescription ?? "").trim();
-        if (!d) return false;
-        const md = (row.materialDescription ?? "").trim();
-        const code = (row.materialCode ?? "").trim();
-        if (d === md) return true;
-        const combinedEm = `${code} — ${md}`;
-        const combinedHyphen = `${code} - ${md}`;
-        if (code && (d === combinedEm || d === combinedHyphen)) return true;
-        if (code && (d.startsWith(`${code} —`) || d.startsWith(`${code} -`))) return true;
-        return false;
-      };
+      const poAssignments = await listPurchaseOrderMaterialAssignments({});
+      const poAssignmentsByMaterial = new Map<number, PoAssignedMaterial[]>();
+      for (const assignment of poAssignments) {
+        const list = poAssignmentsByMaterial.get(assignment.materialId) ?? [];
+        list.push(assignment);
+        poAssignmentsByMaterial.set(assignment.materialId, list);
+      }
+
+      const lineMatchesMaterial = poLineMatchesMaterial;
 
       type PoLineOut = {
         id: number;
@@ -8419,9 +8564,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       const materialsWithPo = materials.map((m) => {
-        const matching = poMaterialLines.filter((line: { itemDescription?: string }) =>
-          lineMatchesMaterial(String(line.itemDescription ?? ""), m)
+        const matching = poMaterialLines.filter((line: { itemDescription?: string; itemCode?: string | null }) =>
+          lineMatchesMaterial(line, m)
         );
+        const totalQuantityOrdered = matching.reduce((sum: number, line: { quantity?: unknown }) => {
+          const quantity = Number(line.quantity ?? 0);
+          return sum + (Number.isFinite(quantity) ? quantity : 0);
+        }, 0);
         const byPoId = new Map<number, typeof poMaterialLines>();
         for (const line of matching) {
           const list = byPoId.get((line as { poId: number }).poId) ?? [];
@@ -8470,10 +8619,124 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
         }
         purchaseOrders.sort((a, b) => String(b.poDate).localeCompare(String(a.poDate)));
-        return { ...m, purchaseOrders };
+        const covered = new Set(
+          (m.allocations ?? []).map((row) => `${row.projectId}:${row.wpId}`)
+        );
+        let purchaseOrderRequired = 0;
+        const purchaseOrderAllocations = (poAssignmentsByMaterial.get(m.id) ?? []).flatMap((row) => {
+          const key = `${row.projectId}:${row.wpId ?? 0}`;
+          if (covered.has(key)) return [];
+          purchaseOrderRequired += Number(row.quantity);
+          return [{
+            allocationId: row.id,
+            poLineId: -row.id,
+            poId: row.poId,
+            source: "purchase_order" as const,
+            level: row.wpId != null ? "work_package" as const : "project" as const,
+            poNumber: row.poNumber,
+            projectId: row.projectId,
+            projectName: row.projectName,
+            wbsItemId: row.wbsItemId,
+            wbsCode: row.wbsCode,
+            wbsName: row.wbsName,
+            wpId: row.wpId ?? 0,
+            wpCode: row.wpCode ?? "",
+            wpName: row.wpName ?? "",
+            projectActivityId: null,
+            activityName: null,
+            quantity: Number(row.quantity),
+            estimatedValue: Number(row.estimatedValue),
+          }];
+        });
+        return {
+          ...m,
+          purchaseOrders,
+          totalQuantityOrdered,
+          totalQuantityRequired: m.totalQuantityRequired + purchaseOrderRequired,
+          allocations: [...m.allocations, ...purchaseOrderAllocations],
+        };
       });
 
       res.json({ materials: materialsWithPo });
+    } catch (err) {
+      handleError(err, res);
+    }
+  });
+
+  /** Place a purchase-order material line onto a work package of the same project. */
+  app.patch("/api/allocation/materials/purchase-order-lines/:lineId", async (req: Request, res: Response) => {
+    try {
+      const lineId = parseInt(req.params.lineId, 10);
+      const wpId = Number(req.body?.wpId);
+      if (!lineId || !wpId) return res.status(400).json({ message: "A work package is required." });
+      const line = await db.collection(purchaseOrderItems).findOne({ id: lineId });
+      if (!line || line.itemType !== "material") {
+        return res.status(404).json({ message: "Material purchase order line not found." });
+      }
+      if (line.projectId == null) {
+        return res.status(400).json({ message: "This purchase order line is not assigned to a project." });
+      }
+      if (line.wpId != null) {
+        return res.status(400).json({ message: "This purchase order line is already on a work package." });
+      }
+      const workPackage = await storage.getWorkPackage(wpId);
+      if (!workPackage || workPackage.projectId !== line.projectId) {
+        return res.status(400).json({ message: "Choose a work package on the same project." });
+      }
+      await db.collection(purchaseOrderItems).updateOne(
+        { id: lineId },
+        { $set: { wpId, updatedAt: new Date() } }
+      );
+      res.json({ id: lineId, wpId, projectId: line.projectId });
+    } catch (err) {
+      handleError(err, res);
+    }
+  });
+
+  /** Move a work-package material assignment up toward the project. */
+  app.patch("/api/allocation/materials/work-package-lines/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      const level = req.body?.level;
+      if (!id || (level !== "work_package" && level !== "wbs" && level !== "project")) {
+        return res.status(400).json({ message: "Choose work package, WBS, or project." });
+      }
+      const row = await storage.getWorkPackageMaterial(id);
+      if (!row) return res.status(404).json({ message: "Material assignment not found." });
+      const current = row.projectActivityId != null
+        ? "activity"
+        : row.wpId != null
+          ? "work_package"
+          : row.wbsItemId != null
+            ? "wbs"
+            : "project";
+      const rank: Record<string, number> = { activity: 0, work_package: 1, wbs: 2, project: 3 };
+      if (rank[level] <= rank[current]) {
+        return res.status(400).json({ message: "This assignment can only move up toward the project." });
+      }
+      const $set: Record<string, unknown> = { updatedAt: new Date() };
+      const $unset: Record<string, ""> = {};
+      if (level === "work_package") {
+        $unset.projectActivityId = "";
+      } else if (level === "wbs") {
+        let wbsItemId = row.wbsItemId ?? null;
+        if (wbsItemId == null && row.wpId != null) {
+          const workPackage = await storage.getWorkPackage(row.wpId);
+          wbsItemId = workPackage?.wbsItemId ?? null;
+        }
+        if (wbsItemId == null) {
+          return res.status(400).json({ message: "This assignment has no WBS above the work package." });
+        }
+        $set.wbsItemId = wbsItemId;
+        $unset.wpId = "";
+        $unset.projectActivityId = "";
+      } else {
+        $unset.wpId = "";
+        $unset.wbsItemId = "";
+        $unset.projectActivityId = "";
+      }
+      await db.collection(workPackageMaterials).updateOne({ id }, { $set, $unset });
+      res.json({ id, level });
     } catch (err) {
       handleError(err, res);
     }
@@ -8846,7 +9109,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isNaN(projectId)) return res.status(400).json({ message: "Invalid project ID" });
       const rows = await storage.getWorkPackageMaterials({ projectId });
       const result = await enrichWorkPackageMaterials(rows as unknown as Array<Record<string, unknown>>);
-      res.json(result);
+      const fromPurchaseOrders = await listPurchaseOrderMaterialAssignments({ projectId });
+      const covered = new Set(result.map((row) => `${row.materialId}:${row.projectId}:${row.wpId ?? 0}`));
+      res.json([
+        ...result,
+        ...fromPurchaseOrders.filter(
+          (row) => !covered.has(`${row.materialId}:${row.projectId}:${row.wpId ?? 0}`)
+        ),
+      ]);
     } catch (err) {
       handleError(err, res);
     }
@@ -8858,7 +9128,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isNaN(wpId)) return res.status(400).json({ message: "Invalid work package ID" });
       const rows = await storage.getWorkPackageMaterials({ wpId });
       const result = await enrichWorkPackageMaterials(rows as unknown as Array<Record<string, unknown>>);
-      res.json(result);
+      const fromPurchaseOrders = await listPurchaseOrderMaterialAssignments({ wpId });
+      const covered = new Set(result.map((row) => `${row.materialId}:${row.projectId}:${row.wpId ?? 0}`));
+      res.json([
+        ...result,
+        ...fromPurchaseOrders.filter(
+          (row) => !covered.has(`${row.materialId}:${row.projectId}:${row.wpId ?? 0}`)
+        ),
+      ]);
     } catch (err) {
       handleError(err, res);
     }

@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Table,
   TableBody,
@@ -25,15 +25,175 @@ import { cn } from "@/lib/utils";
 
 interface MaterialAllocationRow {
   allocationId: number;
+  source?: "work_package" | "purchase_order";
+  level?: "activity" | "work_package" | "wbs" | "project";
+  poLineId?: number;
+  poId?: number;
+  poNumber?: string | null;
   projectId: number;
   projectName: string;
-  wpId: number;
+  wbsItemId?: number | null;
+  wbsCode?: string | null;
+  wbsName?: string | null;
+  wpId: number | null;
   wpCode: string;
   wpName: string;
   projectActivityId: number | null;
   activityName: string | null;
   quantity: number;
   estimatedValue?: number;
+}
+
+type WorkPackageOption = { id: number; code?: string; name?: string; wbsItemId?: number };
+
+const selectClass = "h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-800";
+
+function assignmentLevel(row: MaterialAllocationRow): "activity" | "work_package" | "wbs" | "project" {
+  if (row.level) return row.level;
+  if (row.projectActivityId != null) return "activity";
+  if (row.wpId) return "work_package";
+  if (row.wbsItemId != null || row.wbsCode) return "wbs";
+  return "project";
+}
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    if (typeof body?.message === "string" && body.message.trim()) return body.message;
+  } catch {
+    /* not json */
+  }
+  return fallback;
+}
+
+function PoWorkPackagePicker({
+  projectId,
+  lineId,
+  wbsItemId,
+  onSaved,
+}: {
+  projectId: number;
+  lineId: number;
+  wbsItemId?: number | null;
+  onSaved: () => void;
+}) {
+  const [wpId, setWpId] = useState("");
+  const packages = useQuery({
+    queryKey: ["/api/projects", projectId, "work-packages"],
+    queryFn: async () => {
+      const res = await fetch(`/api/projects/${projectId}/work-packages`);
+      if (!res.ok) throw new Error(await readError(res, "Work packages are not available for this project."));
+      return res.json() as Promise<WorkPackageOption[]>;
+    },
+  });
+  const choices = (packages.data ?? []).filter((wp) => wbsItemId == null || wp.wbsItemId === wbsItemId);
+  const save = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/allocation/materials/purchase-order-lines/${lineId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wpId: Number(wpId) }),
+      });
+      if (!res.ok) throw new Error(await readError(res, "Could not assign the work package."));
+    },
+    onSuccess: onSaved,
+  });
+  if (packages.isError) {
+    return <p className="text-[11px] text-zinc-500">{(packages.error as Error).message}</p>;
+  }
+  if (packages.isSuccess && choices.length === 0) {
+    return (
+      <p className="text-[11px] text-zinc-500">
+        {wbsItemId != null ? "No work package on this WBS." : "No work package on this project."}
+      </p>
+    );
+  }
+  return (
+    <form
+      className="flex flex-wrap items-center gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (wpId) save.mutate();
+      }}
+    >
+      <select
+        className={selectClass + " max-w-[14rem]"}
+        value={wpId}
+        onChange={(event) => setWpId(event.target.value)}
+        aria-label="Work package"
+        required
+      >
+        <option value="">Work package</option>
+        {choices.map((wp) => (
+          <option key={wp.id} value={wp.id}>
+            {wp.code ? `${wp.code} ` : ""}{wp.name ?? `WP ${wp.id}`}
+          </option>
+        ))}
+      </select>
+      <Button type="submit" size="sm" className="h-8 px-2 text-[11px]" disabled={!wpId || save.isPending}>
+        Assign
+      </Button>
+      {save.isError && <span className="text-[11px] text-red-600">{(save.error as Error).message}</span>}
+    </form>
+  );
+}
+
+function MoveUpControl({
+  allocationId,
+  level,
+  onSaved,
+}: {
+  allocationId: number;
+  level: "activity" | "work_package" | "wbs" | "project";
+  onSaved: () => void;
+}) {
+  const options = (
+    [
+      ["work_package", "Work package"],
+      ["wbs", "WBS"],
+      ["project", "Project"],
+    ] as const
+  ).filter(([value]) => {
+    const rank = { activity: 0, work_package: 1, wbs: 2, project: 3 };
+    return rank[value] > rank[level];
+  });
+  const [target, setTarget] = useState(options[0]?.[0] ?? "");
+  const save = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/allocation/materials/work-package-lines/${allocationId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ level: target }),
+      });
+      if (!res.ok) throw new Error(await readError(res, "Could not move the assignment."));
+    },
+    onSuccess: onSaved,
+  });
+  if (options.length === 0) return <span className="text-[11px] text-zinc-400">At project</span>;
+  return (
+    <form
+      className="flex flex-wrap items-center gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (target) save.mutate();
+      }}
+    >
+      <select
+        className={selectClass}
+        value={target}
+        onChange={(event) => setTarget(event.target.value as typeof target)}
+        aria-label="Move assignment up"
+      >
+        {options.map(([value, label]) => (
+          <option key={value} value={value}>{label}</option>
+        ))}
+      </select>
+      <Button type="submit" size="sm" variant="outline" className="h-8 px-2 text-[11px]" disabled={save.isPending}>
+        Move up
+      </Button>
+      {save.isError && <span className="text-[11px] text-red-600">{(save.error as Error).message}</span>}
+    </form>
+  );
 }
 
 interface PoLineDetail {
@@ -69,6 +229,7 @@ interface MaterialWithAllocation {
   materialClass: string;
   baseRate: string | number;
   totalQuantityRequired: number;
+  totalQuantityOrdered?: number;
   allocations: MaterialAllocationRow[];
   purchaseOrders?: MaterialPurchaseOrder[];
 }
@@ -84,9 +245,16 @@ function formatQty(n: number): string {
 }
 
 export default function AllocationMaterials() {
+  const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [excludeNotRequired, setExcludeNotRequired] = useState(false);
+  const [materialId, setMaterialId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [poId, setPoId] = useState("");
   const [poModalMaterial, setPoModalMaterial] = useState<MaterialWithAllocation | null>(null);
+  const refreshAllocations = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/allocation/materials"] });
+  };
 
   const { data, isLoading, isError, error } = useQuery<AllocationMaterialsResponse>({
     queryKey: ["/api/allocation/materials"],
@@ -112,12 +280,37 @@ export default function AllocationMaterials() {
   }, [projects]);
 
   const materialsAll = data?.materials ?? [];
+  const projectOptions = useMemo(() => {
+    const byId = new Map<number, string>();
+    for (const material of materialsAll) {
+      for (const row of material.allocations) {
+        if (!byId.has(row.projectId)) byId.set(row.projectId, row.projectName);
+      }
+    }
+    return [...byId.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [materialsAll]);
+  const poOptions = useMemo(() => {
+    const byId = new Map<number, string>();
+    for (const material of materialsAll) {
+      for (const order of material.purchaseOrders ?? []) {
+        if (!byId.has(order.poId)) byId.set(order.poId, order.poNumber);
+      }
+    }
+    return [...byId.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [materialsAll]);
   const materials = useMemo(() => {
-    if (!excludeNotRequired) return materialsAll;
-    return materialsAll.filter(
-      (m) => m.allocations.length > 0 && m.totalQuantityRequired > 0
-    );
-  }, [materialsAll, excludeNotRequired]);
+    const selectedMaterial = materialId ? Number(materialId) : null;
+    const selectedProject = projectId ? Number(projectId) : null;
+    const selectedPo = poId ? Number(poId) : null;
+    return materialsAll.filter((material) => {
+      if (excludeNotRequired && !(material.allocations.length > 0 && material.totalQuantityRequired > 0)) return false;
+      if (selectedMaterial != null && material.id !== selectedMaterial) return false;
+      if (selectedProject != null && !material.allocations.some((row) => row.projectId === selectedProject)) return false;
+      if (selectedPo != null && !(material.purchaseOrders ?? []).some((order) => order.poId === selectedPo)) return false;
+      return true;
+    });
+  }, [materialsAll, excludeNotRequired, materialId, projectId, poId]);
+  const filtersActive = excludeNotRequired || materialId !== "" || projectId !== "" || poId !== "";
 
   const toggle = (id: number) => {
     setExpanded((prev) => {
@@ -137,8 +330,9 @@ export default function AllocationMaterials() {
             <div>
               <h1 className="text-lg font-extrabold tracking-tight">Materials allocation</h1>
               <p className="text-xs text-zinc-500 mt-0.5 max-w-2xl">
-                Every material from the global master, with total quantity required across all work packages and a
-                breakdown by project, work package, and activity.
+                Every material from the global master. Quantity required includes work-package assignments and purchase
+                orders that name a project. A purchase order placed only on a project can be assigned here to a work
+                package. Assignments already on a work package stay there, and can be moved up to the WBS or the project.
               </p>
             </div>
           </div>
@@ -158,15 +352,54 @@ export default function AllocationMaterials() {
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 lg:p-8 max-w-[1200px] mx-auto">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-[1400px] mx-auto">
         <Card className="border-zinc-200 shadow-sm">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm font-bold text-zinc-800">Material requirements</CardTitle>
-            {excludeNotRequired && !isLoading && (
-              <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wide">
-                Showing {materials.length} of {materialsAll.length}
-              </span>
-            )}
+          <CardHeader className="pb-3 space-y-3">
+            <div className="flex flex-row items-center justify-between gap-3">
+              <CardTitle className="text-sm font-bold text-zinc-800">Material requirements</CardTitle>
+              {filtersActive && !isLoading && (
+                <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wide">
+                  Showing {materials.length} of {materialsAll.length}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <select
+                className={selectClass + " min-w-[14rem]"}
+                value={materialId}
+                onChange={(event) => setMaterialId(event.target.value)}
+                aria-label="Material"
+              >
+                <option value="">All materials</option>
+                {materialsAll.map((material) => (
+                  <option key={material.id} value={material.id}>
+                    {material.materialCode} — {material.materialDescription}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={selectClass + " min-w-[12rem]"}
+                value={projectId}
+                onChange={(event) => setProjectId(event.target.value)}
+                aria-label="Project"
+              >
+                <option value="">All projects</option>
+                {projectOptions.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+              <select
+                className={selectClass + " min-w-[12rem]"}
+                value={poId}
+                onChange={(event) => setPoId(event.target.value)}
+                aria-label="Purchase order"
+              >
+                <option value="">All purchase orders</option>
+                {poOptions.map(([id, number]) => (
+                  <option key={id} value={id}>{number}</option>
+                ))}
+              </select>
+            </div>
           </CardHeader>
           <CardContent className="pt-0">
             {isLoading && (
@@ -197,7 +430,10 @@ export default function AllocationMaterials() {
                         UOM
                       </TableHead>
                       <TableHead className="text-right text-[10px] uppercase tracking-wider font-bold text-zinc-600">
-                        Total qty required
+                        Qty required
+                      </TableHead>
+                      <TableHead className="text-right text-[10px] uppercase tracking-wider font-bold text-zinc-600">
+                        Qty ordered
                       </TableHead>
                       <TableHead className="text-[10px] uppercase tracking-wider font-bold text-zinc-600 text-center">
                         Lines
@@ -209,7 +445,16 @@ export default function AllocationMaterials() {
                   </TableHeader>
                   <TableBody>
                     {materials.map((m) => {
-                      const hasWp = m.allocations.length > 0;
+                      const selectedProject = projectId ? Number(projectId) : null;
+                      const selectedPo = poId ? Number(poId) : null;
+                      const rows = m.allocations.filter((row) => {
+                        if (selectedProject != null && row.projectId !== selectedProject) return false;
+                        if (selectedPo != null) {
+                          return row.source === "purchase_order" && row.poId === selectedPo;
+                        }
+                        return true;
+                      });
+                      const hasWp = rows.length > 0;
                       const open = expanded.has(m.id);
                       return (
                         <Fragment key={m.id}>
@@ -240,8 +485,11 @@ export default function AllocationMaterials() {
                             <TableCell className="text-right text-xs font-semibold tabular-nums text-zinc-900">
                               {formatQty(m.totalQuantityRequired)}
                             </TableCell>
+                            <TableCell className="text-right text-xs font-semibold tabular-nums text-zinc-900">
+                              {formatQty(m.totalQuantityOrdered ?? 0)}
+                            </TableCell>
                             <TableCell className="text-center text-xs text-zinc-600 tabular-nums">
-                              {m.allocations.length}
+                              {rows.length}
                             </TableCell>
                             <TableCell className="text-center py-1">
                               {(m.purchaseOrders?.length ?? 0) > 0 ? (
@@ -263,7 +511,7 @@ export default function AllocationMaterials() {
                           </TableRow>
                           {open && hasWp && (
                             <TableRow className="bg-zinc-50/90 hover:bg-zinc-50/90">
-                              <TableCell colSpan={7} className="p-0 border-t border-zinc-100">
+                              <TableCell colSpan={8} className="p-0 border-t border-zinc-100">
                                 <div className="px-4 py-3 pl-12">
                                   <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
                                     Project / work package / activity breakdown
@@ -272,27 +520,54 @@ export default function AllocationMaterials() {
                                     <TableHeader>
                                       <TableRow className="hover:bg-transparent border-zinc-200">
                                         <TableHead className="text-[10px] h-8">Project</TableHead>
+                                        <TableHead className="text-[10px] h-8">WBS</TableHead>
                                         <TableHead className="text-[10px] h-8">WP code</TableHead>
                                         <TableHead className="text-[10px] h-8">Work package</TableHead>
                                         <TableHead className="text-[10px] h-8">Activity</TableHead>
+                                        <TableHead className="text-[10px] h-8">Source</TableHead>
                                         <TableHead className="text-right text-[10px] h-8">Quantity</TableHead>
+                                        <TableHead className="text-[10px] h-8">Assignment</TableHead>
                                       </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                      {m.allocations.map((a) => (
-                                        <TableRow key={a.allocationId} className="border-zinc-100">
+                                      {rows.map((a) => (
+                                        <TableRow key={`${a.source ?? "work_package"}-${a.allocationId}`} className="border-zinc-100">
                                           <TableCell className="text-xs py-1.5 text-zinc-800">
                                             {a.projectName}
                                           </TableCell>
-                                          <TableCell className="text-xs py-1.5 font-mono text-zinc-700">
-                                            {a.wpCode}
+                                          <TableCell className="text-xs py-1.5 text-zinc-700">
+                                            {a.wbsCode ? `${a.wbsCode}${a.wbsName ? ` — ${a.wbsName}` : ""}` : "—"}
                                           </TableCell>
-                                          <TableCell className="text-xs py-1.5 text-zinc-700">{a.wpName}</TableCell>
+                                          <TableCell className="text-xs py-1.5 font-mono text-zinc-700">
+                                            {a.wpCode || "—"}
+                                          </TableCell>
+                                          <TableCell className="text-xs py-1.5 text-zinc-700">{a.wpName || "—"}</TableCell>
                                           <TableCell className="text-xs py-1.5 text-zinc-600">
                                             {a.activityName ?? "—"}
                                           </TableCell>
+                                          <TableCell className="text-xs py-1.5 text-zinc-600">
+                                            {a.source === "purchase_order" ? `PO ${a.poNumber ?? ""}`.trim() : "Work package"}
+                                          </TableCell>
                                           <TableCell className="text-xs py-1.5 text-right font-medium tabular-nums">
                                             {formatQty(a.quantity)}
+                                          </TableCell>
+                                          <TableCell className="text-xs py-1.5">
+                                            {a.source === "purchase_order" && !a.wpId && a.poLineId ? (
+                                              <PoWorkPackagePicker
+                                                projectId={a.projectId}
+                                                lineId={a.poLineId}
+                                                wbsItemId={a.wbsItemId}
+                                                onSaved={refreshAllocations}
+                                              />
+                                            ) : a.source !== "purchase_order" ? (
+                                              <MoveUpControl
+                                                allocationId={a.allocationId}
+                                                level={assignmentLevel(a)}
+                                                onSaved={refreshAllocations}
+                                              />
+                                            ) : (
+                                              <span className="text-[11px] text-zinc-400">On a work package</span>
+                                            )}
                                           </TableCell>
                                         </TableRow>
                                       ))}
@@ -309,8 +584,8 @@ export default function AllocationMaterials() {
                 </Table>
                 {materials.length === 0 && (
                   <p className="text-sm text-zinc-500 p-4 text-center">
-                    {excludeNotRequired && materialsAll.length > 0
-                      ? "No materials match the current filter (all are unallocated or zero quantity)."
+                    {filtersActive && materialsAll.length > 0
+                      ? "No materials match the current filters."
                       : "No materials in master."}
                   </p>
                 )}

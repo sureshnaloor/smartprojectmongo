@@ -100,6 +100,7 @@ interface ToolMasterItem {
 interface ProjectSummary {
   id: number;
   name: string;
+  projectVersion?: string | null;
 }
 
 interface WorkPackageSummary {
@@ -954,7 +955,7 @@ export default function PurchaseRequisitionsPage({
                           }}
                         >
                           <option value="">—</option>
-                          {projects.map((p) => (
+                          {projects.filter((p) => (p.projectVersion || "execution") === "execution" || String(p.id) === String(item.projectId ?? "")).map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name}
                             </option>
