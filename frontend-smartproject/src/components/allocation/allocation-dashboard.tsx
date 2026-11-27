@@ -3,16 +3,22 @@ import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarRange,
-  ChevronDown,
-  ChevronRight,
   HardHat,
   Truck,
   UserRound,
   Users,
   Wrench,
 } from "lucide-react";
+import {
+  AllocationDrillDialog,
+  AllocationVisualSection,
+  DrillLink,
+  type AllocationDashboardData,
+  type AllocationPerson,
+  type DrillTarget,
+} from "@/components/allocation/allocation-insights";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -32,79 +38,11 @@ import { formatCurrency } from "@/lib/utils";
 
 export type AllocationKind = "manpower" | "equipment" | "rental-manpower" | "rental-equipment";
 
-type ResourceRef = { id: number; name: string };
-
-type Person = {
-  id: number;
-  code: string;
-  name: string;
-  subtitle: string;
-  hourlyRate: number;
-  monthlyCost: number;
-  resourceTypes: ResourceRef[];
-  status: "assigned" | "unassigned" | "away" | "overhead";
-  statusLabel: string;
-  awayFrom: string | null;
-  awayTo: string | null;
-  poNumber: string | null;
-  vendor: string | null;
-  serviceStart: string | null;
-  serviceEnd: string | null;
-  placements: Array<{
-    assignmentId: number;
-    projectId: number;
-    projectName: string;
-    wbsLabel: string;
-    wpLabel: string;
-    startDate: string;
-    endDate: string;
-  }>;
-};
-
-type Dashboard = {
-  kind: AllocationKind;
-  mode: "own" | "rental";
-  asOf: string;
-  monthLabel: string;
+type Person = AllocationPerson;
+type Dashboard = AllocationDashboardData & {
   hoursPerDay: number;
   workingDays: number;
   monthHours: number;
-  summary: {
-    strength: number;
-    assigned: number;
-    unassigned: number;
-    away: number;
-    awayLabel: string;
-    overhead: number;
-    monthlyCost: number;
-  };
-  resourceTypes: Array<{
-    key: string;
-    name: string;
-    headcount: number;
-    assigned: number;
-    monthlyCost: number;
-    people: Array<{ id: number; name: string; code: string; hourlyRate: number; monthlyCost: number }>;
-  }>;
-  projects: Array<{
-    projectId: number;
-    projectName: string;
-    headcount: number;
-    monthlyCost: number;
-    wbs: Array<{
-      key: string;
-      label: string;
-      packages: Array<{
-        key: string;
-        label: string;
-        people: Array<Person & { assignmentId: number; startDate: string; endDate: string }>;
-      }>;
-    }>;
-  }>;
-  unassigned: Person[];
-  away: Person[];
-  overhead: Person[];
-  awaitingProject: Person[];
 };
 
 const PAGES: { kind: AllocationKind; label: string; href: string }[] = [
@@ -136,9 +74,10 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const meta = pageMeta(kind);
-  const [openProjects, setOpenProjects] = useState<Set<number>>(new Set());
-  const [openTypes, setOpenTypes] = useState<Set<string>>(new Set());
+  const [drillStack, setDrillStack] = useState<DrillTarget[]>([]);
   const [placing, setPlacing] = useState<Person | null>(null);
+  const openDrill = (target: DrillTarget) => setDrillStack([target]);
+  const pushDrill = (target: DrillTarget) => setDrillStack((prev) => [...prev, target]);
 
   const { data, isLoading, isError } = useQuery<Dashboard>({
     queryKey: [`/api/allocation/${kind}`],
@@ -204,22 +143,27 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
         {data && summary && (
           <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <Kpi label={data.mode === "rental" ? "Deployed" : "Strength"} value={summary.strength} hint={data.mode === "rental" ? "Purchase orders covering today or later" : `Current ${meta.noun}`} />
-              <Kpi label="On a project" value={summary.assigned} hint="Placed on a project, WBS, or work package" />
+              <Kpi label={data.mode === "rental" ? "Deployed" : "Strength"} value={summary.strength} hint={data.mode === "rental" ? "Purchase orders covering today or later" : `Current ${meta.noun}`} onOpen={() => openDrill({ kind: "bucket", bucket: "strength" })} />
+              <Kpi label="On a project" value={summary.assigned} hint="Placed on a project, WBS, or work package" onOpen={() => openDrill({ kind: "bucket", bucket: "assigned" })} />
               {data.mode === "own" ? (
-                <Kpi label="Unassigned" value={summary.unassigned} hint="Available to place on a work package" />
+                <Kpi label="Unassigned" value={summary.unassigned} hint="Available to place on a work package" onOpen={() => openDrill({ kind: "bucket", bucket: "unassigned" })} />
               ) : (
-                <Kpi label="Awaiting a project" value={data.awaitingProject.length} hint="Hired, still to be placed on a project" />
+                <Kpi label="Awaiting a project" value={data.awaitingProject.length} hint="Hired, still to be placed on a project" onOpen={() => openDrill({ kind: "bucket", bucket: "awaiting" })} />
               )}
-              <Kpi label={summary.awayLabel} value={summary.away} hint="Away on the selected day" />
-              <Kpi label={`${data.monthLabel} cost`} value={money(summary.monthlyCost)} hint="Each person or machine counted once" />
+              <Kpi label={summary.awayLabel} value={summary.away} hint="Away on the selected day" onOpen={() => openDrill({ kind: "bucket", bucket: "away" })} />
+              <Kpi label={`${data.monthLabel} cost`} value={money(summary.monthlyCost)} hint="Each person or machine counted once" onOpen={() => openDrill({ kind: "bucket", bucket: "cost" })} />
             </div>
 
             {data.mode === "own" && summary.overhead > 0 && (
               <p className="text-xs text-[var(--text-secondary)]">
-                {summary.overhead} at head office, with no project placement today.
+                <DrillLink onClick={() => openDrill({ kind: "bucket", bucket: "overhead" })}>
+                  {summary.overhead} at head office
+                </DrillLink>
+                , with no project placement today.
               </p>
             )}
+
+            <AllocationVisualSection data={data} onOpen={openDrill} />
 
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">Cost by resource type</h2>
@@ -227,40 +171,21 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
                 {data.resourceTypes.length === 0 && (
                   <p className="text-sm text-[var(--text-secondary)]">No resource types to show.</p>
                 )}
-                {data.resourceTypes.map((type) => {
-                  const open = openTypes.has(type.key);
-                  return (
-                    <Card key={type.key} className="border-[var(--border-subtle)] shadow-sm">
-                      <CardHeader className="pb-2">
-                        <button type="button" className="flex w-full items-start justify-between gap-3 text-left" onClick={() => setOpenTypes((prev) => toggleSet(prev, type.key))}>
-                          <div>
-                            <CardTitle className="text-sm">{type.name}</CardTitle>
-                            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                              {type.assigned} of {type.headcount} on a project
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-mono text-sm">{money(type.monthlyCost)}</p>
-                            {open ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}
-                          </div>
-                        </button>
-                      </CardHeader>
-                      {open && (
-                        <CardContent className="pt-0 space-y-1.5">
-                          {type.people.map((person) => (
-                            <div key={person.id} className="flex items-center justify-between gap-3 text-xs">
-                              <span>{person.name} <span className="text-[var(--text-muted)]">{person.code}</span></span>
-                              <span className="font-mono">{money(person.monthlyCost)}</span>
-                            </div>
-                          ))}
-                          <p className="pt-1 text-[10px] text-[var(--text-muted)]">
-                            A person mapped to several types is listed in each. The dashboard total counts them once.
-                          </p>
-                        </CardContent>
-                      )}
-                    </Card>
-                  );
-                })}
+                {data.resourceTypes.map((type) => (
+                  <Card key={type.key} className="border-[var(--border-subtle)] shadow-sm">
+                    <CardHeader className="pb-3">
+                      <button type="button" className="w-full text-left" onClick={() => openDrill({ kind: "resourceType", key: type.key })}>
+                        <CardTitle className="text-sm text-[var(--copper-600)] underline decoration-[var(--copper-400)]/70 underline-offset-2">
+                          {type.name}
+                        </CardTitle>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {type.assigned} of {type.headcount} on a project
+                        </p>
+                        <p className="mt-2 font-mono text-sm text-[var(--text-primary)]">{money(type.monthlyCost)}</p>
+                      </button>
+                    </CardHeader>
+                  </Card>
+                ))}
               </div>
             </section>
 
@@ -269,70 +194,23 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
               {data.projects.length === 0 && (
                 <p className="text-sm text-[var(--text-secondary)]">Nobody is placed on a project today.</p>
               )}
-              {data.projects.map((project) => {
-                const open = openProjects.has(project.projectId);
-                return (
+              <div className="grid gap-3 md:grid-cols-2">
+                {data.projects.map((project) => (
                   <Card key={project.projectId} className="border-[var(--border-subtle)] shadow-sm">
-                    <CardHeader className="pb-2">
-                      <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpenProjects((prev) => toggleSet(prev, project.projectId))}>
-                        <div className="flex items-center gap-2">
-                          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                          <div>
-                            <CardTitle className="text-sm">{project.projectName}</CardTitle>
-                            <p className="text-xs text-[var(--text-secondary)]">{project.headcount} placed</p>
-                          </div>
+                    <CardHeader className="pb-3">
+                      <button type="button" className="flex w-full items-start justify-between gap-3 text-left" onClick={() => openDrill({ kind: "project", projectId: project.projectId })}>
+                        <div>
+                          <CardTitle className="text-sm text-[var(--copper-600)] underline decoration-[var(--copper-400)]/70 underline-offset-2">
+                            {project.projectName}
+                          </CardTitle>
+                          <p className="mt-1 text-xs text-[var(--text-secondary)]">{project.headcount} placed</p>
                         </div>
                         <span className="font-mono text-sm">{money(project.monthlyCost)}</span>
                       </button>
                     </CardHeader>
-                    {open && (
-                      <CardContent className="space-y-4 pt-0">
-                        {project.wbs.map((wbs) => (
-                          <div key={wbs.key}>
-                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">{wbs.label}</p>
-                            <div className="mt-2 space-y-3">
-                              {wbs.packages.map((pkg) => (
-                                <div key={pkg.key} className="rounded-md border border-[var(--border-subtle)]">
-                                  <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-warm-gray)] px-3 py-1.5 text-xs font-medium">
-                                    {pkg.label}
-                                  </div>
-                                  <div className="divide-y">
-                                    {pkg.people.map((person) => (
-                                      <div key={`${pkg.key}-${person.id}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                                        <div>
-                                          <p className="font-medium">{person.name}</p>
-                                          <p className="text-xs text-[var(--text-secondary)]">
-                                            {person.code} · {person.subtitle}
-                                            {person.awayFrom ? ` · ${person.statusLabel} ${person.awayFrom} to ${person.awayTo}` : ""}
-                                          </p>
-                                          <p className="text-[11px] text-[var(--text-muted)]">{person.startDate} to {person.endDate}</p>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                          <span className="font-mono text-xs">{money(person.monthlyCost)}</span>
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 text-xs"
-                                            disabled={removeAssignment.isPending}
-                                            onClick={() => removeAssignment.mutate(person.assignmentId)}
-                                          >
-                                            Remove
-                                          </Button>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </CardContent>
-                    )}
                   </Card>
-                );
-              })}
+                ))}
+              </div>
             </section>
 
             {data.mode === "own" && (
@@ -342,6 +220,8 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
                 people={data.unassigned}
                 actionLabel="Assign"
                 onAction={setPlacing}
+                onOpen={() => openDrill({ kind: "bucket", bucket: "unassigned" })}
+                onOpenPerson={(person) => openDrill({ kind: "person", id: person.id })}
               />
             )}
             {data.mode === "rental" && (
@@ -351,9 +231,17 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
                 people={data.awaitingProject}
                 actionLabel="Place on project"
                 onAction={setPlacing}
+                onOpen={() => openDrill({ kind: "bucket", bucket: "awaiting" })}
+                onOpenPerson={(person) => openDrill({ kind: "person", id: person.id })}
               />
             )}
-            <PeopleSection title={summary.awayLabel} empty={`Nobody is ${summary.awayLabel.toLowerCase()} today.`} people={data.away} />
+            <PeopleSection
+              title={summary.awayLabel}
+              empty={`Nobody is ${summary.awayLabel.toLowerCase()} today.`}
+              people={data.away}
+              onOpen={() => openDrill({ kind: "bucket", bucket: "away" })}
+              onOpenPerson={(person) => openDrill({ kind: "person", id: person.id })}
+            />
             {data.mode === "own" && (
               <PeopleSection
                 title="Head office"
@@ -361,11 +249,29 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
                 people={data.overhead}
                 actionLabel="Assign to a project"
                 onAction={setPlacing}
+                onOpen={() => openDrill({ kind: "bucket", bucket: "overhead" })}
+                onOpenPerson={(person) => openDrill({ kind: "person", id: person.id })}
               />
             )}
           </>
         )}
       </div>
+
+      {data && (
+        <AllocationDrillDialog
+          data={data}
+          stack={drillStack}
+          onOpen={pushDrill}
+          onJump={(index) => setDrillStack((prev) => prev.slice(0, index + 1))}
+          onClose={() => setDrillStack([])}
+          onPlace={(person) => {
+            setDrillStack([]);
+            setPlacing(person);
+          }}
+          onRemove={(assignmentId) => removeAssignment.mutate(assignmentId)}
+          removePending={removeAssignment.isPending}
+        />
+      )}
 
       <PlaceDialog
         kind={kind}
@@ -381,10 +287,12 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
   );
 }
 
-function Kpi({ label, value, hint }: { label: string; value: number | string; hint: string }) {
+function Kpi({ label, value, hint, onOpen }: { label: string; value: number | string; hint: string; onOpen: () => void }) {
   return (
     <div className="rounded-lg border-2 bg-white p-3 shadow-sm">
-      <p className="font-mono text-xl text-[var(--text-primary)]">{value}</p>
+      <button type="button" onClick={onOpen} className="font-mono text-xl text-[var(--copper-600)] underline decoration-[var(--copper-400)]/70 underline-offset-2">
+        {value}
+      </button>
       <p className="mt-0.5 text-sm font-medium">{label}</p>
       <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{hint}</p>
     </div>
@@ -397,18 +305,26 @@ function PeopleSection({
   people,
   actionLabel,
   onAction,
+  onOpen,
+  onOpenPerson,
 }: {
   title: string;
   empty: string;
   people: Person[];
   actionLabel?: string;
   onAction?: (person: Person) => void;
+  onOpen?: () => void;
+  onOpenPerson?: (person: Person) => void;
 }) {
   return (
     <section className="space-y-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
         <Users className="h-4 w-4" /> {title}
-        <span className="font-normal text-[var(--text-secondary)]">{people.length}</span>
+        {onOpen ? (
+          <DrillLink onClick={onOpen} className="font-normal">{people.length}</DrillLink>
+        ) : (
+          <span className="font-normal text-[var(--text-secondary)]">{people.length}</span>
+        )}
       </h2>
       {people.length === 0 ? (
         <p className="text-sm text-[var(--text-secondary)]">{empty}</p>
@@ -417,7 +333,11 @@ function PeopleSection({
           {people.map((person) => (
             <div key={person.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-3 py-2 last:border-b-0">
               <div>
-                <p className="text-sm font-medium">{person.name}</p>
+                {onOpenPerson ? (
+                  <DrillLink onClick={() => onOpenPerson(person)} className="text-sm font-medium">{person.name}</DrillLink>
+                ) : (
+                  <p className="text-sm font-medium">{person.name}</p>
+                )}
                 <p className="text-xs text-[var(--text-secondary)]">
                   {person.code} · {person.subtitle}
                   {person.poNumber ? ` · ${person.poNumber}` : ""}
@@ -607,13 +527,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </label>
   );
-}
-
-function toggleSet<T>(current: Set<T>, value: T): Set<T> {
-  const next = new Set(current);
-  if (next.has(value)) next.delete(value);
-  else next.add(value);
-  return next;
 }
 
 function descendantIds(
