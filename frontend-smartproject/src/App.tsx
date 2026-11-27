@@ -21,6 +21,7 @@ import TaskMasterLayout from "@/layouts/task-master-layout";
 import ProjectLayout from "@/layouts/project-layout";
 import MasterLayout from "@/layouts/master-layout";
 import ResourceMaster from "@/pages/resource-master";
+import EquipmentResourceMaster from "@/pages/equipment-resource-master";
 import ResourceMasterLayout from "@/layouts/resource-master-layout";
 import GlobalToolsPlaceholder from "@/pages/global-tools-placeholder";
 import MaterialMaster from "@/pages/material-master";
@@ -651,6 +652,11 @@ function Router() {
       </Route>
 
       {/* Resource Master */}
+      <Route path="/resource-master/equipment">
+        <ResourceMasterLayout>
+          <EquipmentResourceMaster />
+        </ResourceMasterLayout>
+      </Route>
       <Route path="/resource-master/tab2">
         <ResourceMasterLayout>
           <GlobalToolsPlaceholder />

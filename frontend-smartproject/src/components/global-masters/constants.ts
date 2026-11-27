@@ -12,6 +12,7 @@ import {
 
 export type GlobalMasterKey =
   | "manpower"
+  | "equipmentResource"
   | "equipment"
   | "materials"
   | "services"
@@ -32,7 +33,7 @@ export interface GlobalMasterTab {
 }
 
 export const GLOBAL_MASTER_TABS: GlobalMasterTab[] = [
-  { key: "manpower", label: "Manpower", href: "/resource-master", Icon: Users, addLabel: "Manpower", title: "Manpower", pageTitle: "Manpower Master", mappedEntityLabel: "Employee Master" },
+  { key: "manpower", label: "Resource Types", href: "/resource-master", Icon: Users, addLabel: "Manpower", title: "Manpower", pageTitle: "Manpower Resource Types", mappedEntityLabel: "Employee Master" },
   { key: "equipment", label: "Equipment", href: "/equipment-master", Icon: Truck, addLabel: "Equipment", title: "Equipment", pageTitle: "Equipment Master", mappedEntityLabel: "Equipment Units" },
   { key: "materials", label: "Materials", href: "/material-master", Icon: Package, addLabel: "Material", title: "Materials", pageTitle: "Materials Master", mappedEntityLabel: "Suppliers" },
   { key: "services", label: "Services", href: "/service-master", Icon: Wrench, addLabel: "Service", title: "Services", pageTitle: "Services Master", mappedEntityLabel: "Vendor Rates" },
@@ -72,6 +73,26 @@ export const MASTER_FILTERS: Record<GlobalMasterKey, MasterFilterConfig> = {
       { value: "Civil", label: "Civil" },
       { value: "Piping", label: "Piping" },
       { value: "General", label: "General" },
+    ],
+  },
+  equipmentResource: {
+    typeOptions: [
+      { value: "all", label: "All Ownership" },
+      { value: "equipment", label: "Own Equipment" },
+      { value: "rental_equipment", label: "Rental Equipment" },
+    ],
+    categoryOptions: [
+      { value: "all", label: "All Categories" },
+      { value: "Air Compressor", label: "Air Compressor" },
+      { value: "Backhoe Loader", label: "Backhoe Loader" },
+      { value: "Crawler Crane", label: "Crawler Crane" },
+      { value: "Dump Truck", label: "Dump Truck" },
+      { value: "Excavator", label: "Excavator" },
+      { value: "Forklift", label: "Forklift" },
+      { value: "Generator", label: "Generator" },
+      { value: "Loader", label: "Loader" },
+      { value: "Mobile Crane", label: "Mobile Crane" },
+      { value: "Tower Crane", label: "Tower Crane" },
     ],
   },
   equipment: {

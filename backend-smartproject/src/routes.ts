@@ -24,6 +24,7 @@ import {
 import { runResourceOnboarding, getLatestOnboardingSummary } from "./resource-onboarding.js";
 import { registerResourceCalendarRoutes } from "./resource-calendar-routes.js";
 import { assertRentalPoLines, syncRentalCalendarsForPurchaseOrder } from "./rental-calendar.js";
+import { buildAllocationDashboard, type AllocationKind } from "./allocation-dashboard.js";
 import {
   canAmendProject,
   copyProjectAsAmendment,
@@ -8782,256 +8783,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  /** Employees mapped to manpower resources, with WP/project assignments from project resources; unmapped employees listed separately. */
-  app.get("/api/allocation/manpower", async (_req: Request, res: Response) => {
+  async function sendAllocationDashboard(kind: AllocationKind, req: Request, res: Response) {
     try {
-      const employees = await storage.getEmployeeMasters();
-      const mappings = await db.collection(employeeResourceMappings).find().toArray();
-      const mappingByEmployeeId = new Map(mappings.map((m) => [m.employeeId, m]));
-      const mappedResourceIds = [...new Set(mappings.map((m) => m.resourceId))];
-
-      const resourceRows =
-        mappedResourceIds.length > 0
-          ? await db.collection(resources).find({ id: { $in: mappedResourceIds } }).toArray()
-          : [];
-      const resourceById = new Map(resourceRows.map((r) => [r.id, r]));
-
-      const assignmentsByResourceId = await loadWpAssignmentsByGlobalResourceIds(mappedResourceIds, "manpower");
-
-      const employeeOut = (e: (typeof employees)[0]) => ({
-        id: e.id,
-        employeeNumber: e.employeeNumber,
-        empFirstName: e.empFirstName,
-        empMiddleName: e.empMiddleName,
-        empLastName: e.empLastName,
-        empPosition: e.empPosition,
-      });
-
-      const mapped: Array<{
-        employee: ReturnType<typeof employeeOut>;
-        resource: {
-          id: number;
-          name: string;
-          unitOfMeasure: string;
-          unitRate: string;
-        } | null;
-        assignments: WpAssignmentRollup[];
-      }> = [];
-      const unmapped: ReturnType<typeof employeeOut>[] = [];
-
-      for (const e of employees) {
-        const mapRow = mappingByEmployeeId.get(e.id);
-        if (!mapRow) {
-          unmapped.push(employeeOut(e));
-          continue;
-        }
-        const resRow = resourceById.get(mapRow.resourceId);
-        mapped.push({
-          employee: employeeOut(e),
-          resource: resRow
-            ? {
-                id: resRow.id,
-                name: resRow.name,
-                unitOfMeasure: resRow.unitOfMeasure,
-                unitRate: String(resRow.unitRate ?? ""),
-              }
-            : null,
-          assignments: assignmentsByResourceId.get(mapRow.resourceId) ?? [],
-        });
-      }
-
-      res.json({ mapped, unmapped });
+      const asOf = typeof req.query.asOf === "string" ? req.query.asOf : undefined;
+      res.json(await buildAllocationDashboard(kind, asOf));
     } catch (err) {
       handleError(err, res);
     }
+  }
+
+  /** Own employees: strength, project placement, leave, and monthly cost from the hourly rate. */
+  app.get("/api/allocation/manpower", async (req: Request, res: Response) => {
+    await sendAllocationDashboard("manpower", req, res);
   });
 
-  /** Owned equipment mapped to equipment resources + WP assignments. */
-  app.get("/api/allocation/equipment", async (_req: Request, res: Response) => {
-    try {
-      const items = await storage.getEquipmentMasters();
-      const mappings = await db.collection(equipmentResourceMappings).find().toArray();
-      const mappingByEquipmentId = new Map(mappings.map((m) => [m.equipmentId, m]));
-      const mappedResourceIds = [...new Set(mappings.map((m) => m.resourceId))];
-      const resourceRows =
-        mappedResourceIds.length > 0
-          ? await db.collection(resources).find({ id: { $in: mappedResourceIds } }).toArray()
-          : [];
-      const resourceById = new Map(resourceRows.map((r) => [r.id, r]));
-      const assignmentsByResourceId = await loadWpAssignmentsByGlobalResourceIds(mappedResourceIds, "equipment");
-
-      const equipmentOut = (e: (typeof items)[0]) => ({
-        id: e.id,
-        equipmentNumber: e.equipmentNumber,
-        equipmentName: e.equipmentName,
-        equipmentType: e.equipmentType,
-      });
-
-      const mapped: Array<{
-        equipment: ReturnType<typeof equipmentOut>;
-        resource: {
-          id: number;
-          name: string;
-          unitOfMeasure: string;
-          unitRate: string;
-        } | null;
-        assignments: WpAssignmentRollup[];
-      }> = [];
-      const unmapped: ReturnType<typeof equipmentOut>[] = [];
-
-      for (const e of items) {
-        const mapRow = mappingByEquipmentId.get(e.id);
-        if (!mapRow) {
-          unmapped.push(equipmentOut(e));
-          continue;
-        }
-        const resRow = resourceById.get(mapRow.resourceId);
-        mapped.push({
-          equipment: equipmentOut(e),
-          resource: resRow
-            ? {
-                id: resRow.id,
-                name: resRow.name,
-                unitOfMeasure: resRow.unitOfMeasure,
-                unitRate: String(resRow.unitRate ?? ""),
-              }
-            : null,
-          assignments: assignmentsByResourceId.get(mapRow.resourceId) ?? [],
-        });
-      }
-
-      res.json({ mapped, unmapped });
-    } catch (err) {
-      handleError(err, res);
-    }
+  /** Own equipment: strength, project placement, maintenance, and monthly cost from the hourly rate. */
+  app.get("/api/allocation/equipment", async (req: Request, res: Response) => {
+    await sendAllocationDashboard("equipment", req, res);
   });
 
-  /** Rental manpower mapped to rental_manpower resources + WP assignments. */
-  app.get("/api/allocation/rental-manpower", async (_req: Request, res: Response) => {
-    try {
-      const items = await storage.getRentalManpowerList();
-      const mappings = await db.collection(rentalManpowerResourceMappings).find().toArray();
-      const mappingById = new Map(mappings.map((m) => [m.rentalManpowerId, m]));
-      const mappedResourceIds = [...new Set(mappings.map((m) => m.resourceId))];
-      const resourceRows =
-        mappedResourceIds.length > 0
-          ? await db.collection(resources).find({ id: { $in: mappedResourceIds } }).toArray()
-          : [];
-      const resourceById = new Map(resourceRows.map((r) => [r.id, r]));
-      const assignmentsByResourceId = await loadWpAssignmentsByGlobalResourceIds(
-        mappedResourceIds,
-        "rental_manpower"
-      );
-
-      const rentalOut = (e: (typeof items)[0]) => ({
-        id: e.id,
-        employeeNumber: e.employeeNumber,
-        empFirstName: e.empFirstName,
-        empMiddleName: e.empMiddleName,
-        empLastName: e.empLastName,
-        empPosition: e.empPosition,
-      });
-
-      const mapped: Array<{
-        employee: ReturnType<typeof rentalOut>;
-        resource: {
-          id: number;
-          name: string;
-          unitOfMeasure: string;
-          unitRate: string;
-        } | null;
-        assignments: WpAssignmentRollup[];
-      }> = [];
-      const unmapped: ReturnType<typeof rentalOut>[] = [];
-
-      for (const e of items) {
-        const mapRow = mappingById.get(e.id);
-        if (!mapRow) {
-          unmapped.push(rentalOut(e));
-          continue;
-        }
-        const resRow = resourceById.get(mapRow.resourceId);
-        mapped.push({
-          employee: rentalOut(e),
-          resource: resRow
-            ? {
-                id: resRow.id,
-                name: resRow.name,
-                unitOfMeasure: resRow.unitOfMeasure,
-                unitRate: String(resRow.unitRate ?? ""),
-              }
-            : null,
-          assignments: assignmentsByResourceId.get(mapRow.resourceId) ?? [],
-        });
-      }
-
-      res.json({ mapped, unmapped });
-    } catch (err) {
-      handleError(err, res);
-    }
+  /** Rental manpower currently on a purchase order, and the project each slot is placed on. */
+  app.get("/api/allocation/rental-manpower", async (req: Request, res: Response) => {
+    await sendAllocationDashboard("rental-manpower", req, res);
   });
 
-  /** Rental equipment mapped to rental_equipment resources + WP assignments. */
-  app.get("/api/allocation/rental-equipment", async (_req: Request, res: Response) => {
-    try {
-      const items = await storage.getRentalEquipmentList();
-      const mappings = await db.collection(rentalEquipmentResourceMappings).find().toArray();
-      const mappingById = new Map(mappings.map((m) => [m.rentalEquipmentId, m]));
-      const mappedResourceIds = [...new Set(mappings.map((m) => m.resourceId))];
-      const resourceRows =
-        mappedResourceIds.length > 0
-          ? await db.collection(resources).find({ id: { $in: mappedResourceIds } }).toArray()
-          : [];
-      const resourceById = new Map(resourceRows.map((r) => [r.id, r]));
-      const assignmentsByResourceId = await loadWpAssignmentsByGlobalResourceIds(
-        mappedResourceIds,
-        "rental_equipment"
-      );
-
-      const equipmentOut = (e: (typeof items)[0]) => ({
-        id: e.id,
-        equipmentNumber: e.equipmentNumber,
-        equipmentName: e.equipmentName,
-        equipmentType: e.equipmentType,
-      });
-
-      const mapped: Array<{
-        equipment: ReturnType<typeof equipmentOut>;
-        resource: {
-          id: number;
-          name: string;
-          unitOfMeasure: string;
-          unitRate: string;
-        } | null;
-        assignments: WpAssignmentRollup[];
-      }> = [];
-      const unmapped: ReturnType<typeof equipmentOut>[] = [];
-
-      for (const e of items) {
-        const mapRow = mappingById.get(e.id);
-        if (!mapRow) {
-          unmapped.push(equipmentOut(e));
-          continue;
-        }
-        const resRow = resourceById.get(mapRow.resourceId);
-        mapped.push({
-          equipment: equipmentOut(e),
-          resource: resRow
-            ? {
-                id: resRow.id,
-                name: resRow.name,
-                unitOfMeasure: resRow.unitOfMeasure,
-                unitRate: String(resRow.unitRate ?? ""),
-              }
-            : null,
-          assignments: assignmentsByResourceId.get(mapRow.resourceId) ?? [],
-        });
-      }
-
-      res.json({ mapped, unmapped });
-    } catch (err) {
-      handleError(err, res);
-    }
+  /** Rental equipment currently on a purchase order, and the project each slot is placed on. */
+  app.get("/api/allocation/rental-equipment", async (req: Request, res: Response) => {
+    await sendAllocationDashboard("rental-equipment", req, res);
   });
 
   /** Tools mapped to tools resources + WP assignments. */
@@ -10767,10 +10545,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } catch {
         all = await db.collection("resources").find().toArray();
       }
-      const rows = all.filter((r) => {
-        const t = String(r.type || "").toLowerCase();
-        return t === "manpower" || t === "rental_manpower";
-      });
+      const rows = all.filter((r) => String(r.type || "").toLowerCase() === "rental_manpower");
       res.json(rows);
     } catch (err) {
       handleError(err, res);
@@ -10785,10 +10560,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } catch {
         all = await db.collection("resources").find().toArray();
       }
-      const rows = all.filter((r) => {
-        const t = String(r.type || "").toLowerCase();
-        return t === "equipment" || t === "rental_equipment";
-      });
+      const rows = all.filter((r) => String(r.type || "").toLowerCase() === "equipment");
       res.json(rows);
     } catch (err) {
       handleError(err, res);
@@ -10803,10 +10575,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } catch {
         all = await db.collection("resources").find().toArray();
       }
-      const rows = all.filter((r) => {
-        const t = String(r.type || "").toLowerCase();
-        return t === "equipment" || t === "rental_equipment";
-      });
+      const rows = all.filter((r) => String(r.type || "").toLowerCase() === "rental_equipment");
       res.json(rows);
     } catch (err) {
       handleError(err, res);
@@ -10822,7 +10591,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Get resource mapping for an employee
+  function optionalResourceId(req: Request): number | undefined {
+    const raw = req.query.resourceId ?? req.body?.resourceId;
+    if (raw == null || raw === "") return undefined;
+    const resourceId = Number(raw);
+    if (!resourceId || Number.isNaN(resourceId)) {
+      throw new Error("Invalid resource ID");
+    }
+    return resourceId;
+  }
+
+  // Resource types mapped to an employee (one employee, many resource types)
   app.get("/api/employee/:id/resource-mapping", async (req: Request, res: Response) => {
     try {
       const employeeId = parseInt(req.params.id);
@@ -10830,14 +10609,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Invalid employee ID" });
       }
 
-      const mapping = await storage.getEmployeeResourceMapping(employeeId);
-      res.json(mapping ?? null);
+      const mappings = await storage.listEmployeeResourceMappings(employeeId);
+      res.json(mappings);
     } catch (err) {
       handleError(err, res);
     }
   });
 
-  // Create or update resource mapping for an employee (one-to-one)
+  // Add a resource type for an employee. Existing mappings are kept.
   app.post("/api/employee/:id/map-resource", async (req: Request, res: Response) => {
     try {
       const employeeId = parseInt(req.params.id);
@@ -10852,9 +10631,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       insertEmployeeResourceMappingSchema.parse({ employeeId, resourceId });
 
-      const existing = await storage.getEmployeeResourceMapping(employeeId);
+      const already = (await storage.listEmployeeResourceMappings(employeeId)).some(
+        (m) => Number(m.resourceId) === resourceId
+      );
       const mapping = await storage.upsertEmployeeResourceMapping(employeeId, resourceId);
-      res.status(existing ? 200 : 201).json(mapping);
+      res.status(already ? 200 : 201).json(mapping);
     } catch (err) {
       if (err instanceof Error && (
         err.message === "Employee not found" ||
@@ -10868,7 +10649,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Delete resource mapping for an employee
+  // Remove one resource type (?resourceId=) or every mapping for the employee
   app.delete("/api/employee/:id/resource-mapping", async (req: Request, res: Response) => {
     try {
       const employeeId = parseInt(req.params.id);
@@ -10876,7 +10657,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Invalid employee ID" });
       }
 
-      const deleted = await storage.deleteEmployeeResourceMapping(employeeId);
+      const deleted = await storage.deleteEmployeeResourceMapping(employeeId, optionalResourceId(req));
       if (!deleted) {
         return res.status(404).json({ message: "Mapping not found" });
       }
@@ -10887,15 +10668,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Rental manpower ↔ rental_manpower resource mapping (one-to-one)
+  // Rental manpower ↔ rental manpower resource types (one person, many types)
   app.get("/api/rental-manpower/:id/resource-mapping", async (req: Request, res: Response) => {
     try {
       const rentalId = parseInt(req.params.id);
       if (isNaN(rentalId)) {
         return res.status(400).json({ message: "Invalid rental manpower ID" });
       }
-      const mapping = await storage.getRentalManpowerResourceMapping(rentalId);
-      res.json(mapping ?? null);
+      const mappings = await storage.listRentalManpowerResourceMappings(rentalId);
+      res.json(mappings);
     } catch (err) {
       handleError(err, res);
     }
@@ -10911,12 +10692,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         rentalManpowerId: rentalId,
         resourceId: req.body.resourceId,
       });
-      const existing = await storage.getRentalManpowerResourceMapping(rentalId);
+      const already = (await storage.listRentalManpowerResourceMappings(rentalId)).some(
+        (m) => Number(m.resourceId) === Number(mappingData.resourceId)
+      );
       const mapping = await storage.upsertRentalManpowerResourceMapping(
         rentalId,
         mappingData.resourceId
       );
-      res.status(existing ? 200 : 201).json(mapping);
+      res.status(already ? 200 : 201).json(mapping);
     } catch (err) {
       handleError(err, res);
     }
@@ -10928,7 +10711,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isNaN(rentalId)) {
         return res.status(400).json({ message: "Invalid rental manpower ID" });
       }
-      const deleted = await storage.deleteRentalManpowerResourceMapping(rentalId);
+      const deleted = await storage.deleteRentalManpowerResourceMapping(rentalId, optionalResourceId(req));
       if (!deleted) {
         return res.status(404).json({ message: "Mapping not found" });
       }
@@ -11848,8 +11631,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isNaN(rentalId)) {
         return res.status(400).json({ message: "Invalid rental equipment ID" });
       }
-      const mapping = await storage.getRentalEquipmentResourceMapping(rentalId);
-      res.json(mapping ?? null);
+      const mappings = await storage.listRentalEquipmentResourceMappings(rentalId);
+      res.json(mappings);
     } catch (err) {
       handleError(err, res);
     }
@@ -11865,12 +11648,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         rentalEquipmentId: rentalId,
         resourceId: req.body.resourceId,
       });
-      const existing = await storage.getRentalEquipmentResourceMapping(rentalId);
+      const already = (await storage.listRentalEquipmentResourceMappings(rentalId)).some(
+        (m) => Number(m.resourceId) === Number(mappingData.resourceId)
+      );
       const mapping = await storage.upsertRentalEquipmentResourceMapping(
         rentalId,
         mappingData.resourceId
       );
-      res.status(existing ? 200 : 201).json(mapping);
+      res.status(already ? 200 : 201).json(mapping);
     } catch (err) {
       handleError(err, res);
     }
@@ -11882,7 +11667,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isNaN(rentalId)) {
         return res.status(400).json({ message: "Invalid rental equipment ID" });
       }
-      const deleted = await storage.deleteRentalEquipmentResourceMapping(rentalId);
+      const deleted = await storage.deleteRentalEquipmentResourceMapping(rentalId, optionalResourceId(req));
       if (!deleted) {
         return res.status(404).json({ message: "Mapping not found" });
       }
@@ -11912,14 +11697,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Invalid equipment ID" });
       }
 
-      const mapping = await storage.getEquipmentResourceMapping(equipmentId);
-      res.json(mapping ?? null);
+      const mappings = await storage.listEquipmentResourceMappings(equipmentId);
+      res.json(mappings);
     } catch (err) {
       handleError(err, res);
     }
   });
 
-  // Create or update resource mapping for equipment (one-to-one)
+  // Add an equipment resource type. Existing mappings are kept.
   app.post("/api/equipment/:id/map-resource", async (req: Request, res: Response) => {
     try {
       const equipmentId = parseInt(req.params.id);
@@ -11932,18 +11717,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         resourceId: req.body.resourceId,
       });
 
-      const existing = await storage.getEquipmentResourceMapping(equipmentId);
+      const already = (await storage.listEquipmentResourceMappings(equipmentId)).some(
+        (m) => Number(m.resourceId) === Number(mappingData.resourceId)
+      );
       const mapping = await storage.upsertEquipmentResourceMapping(
         equipmentId,
         mappingData.resourceId
       );
-      res.status(existing ? 200 : 201).json(mapping);
+      res.status(already ? 200 : 201).json(mapping);
     } catch (err) {
       handleError(err, res);
     }
   });
 
-  // Delete resource mapping for equipment
+  // Remove one resource type (?resourceId=) or every mapping for the equipment
   app.delete("/api/equipment/:id/resource-mapping", async (req: Request, res: Response) => {
     try {
       const equipmentId = parseInt(req.params.id);
@@ -11951,7 +11738,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Invalid equipment ID" });
       }
 
-      const deleted = await storage.deleteEquipmentResourceMapping(equipmentId);
+      const deleted = await storage.deleteEquipmentResourceMapping(equipmentId, optionalResourceId(req));
       if (!deleted) {
         return res.status(404).json({ message: "Mapping not found" });
       }
@@ -12104,18 +11891,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
         allEmployees = await db.collection("employee_masters").find().toArray();
       }
 
+      const labelResource = (resourceId: number) => {
+        const gr = globalResById.get(resourceId);
+        return { id: resourceId, name: gr ? String(gr.name) : `Resource #${resourceId}` };
+      };
+      const attachMappedResources = (entityId: number, mappings: any[], idField: string) => {
+        const seen = new Set<number>();
+        const mappedResources = mappings
+          .filter((m) => Number(m[idField]) === entityId)
+          .map((m) => labelResource(Number(m.resourceId)))
+          .filter((r) => {
+            if (!r.id || seen.has(r.id)) return false;
+            seen.add(r.id);
+            return true;
+          });
+        return {
+          mappedResourceId: mappedResources[0]?.id,
+          mappedResourceIds: mappedResources.map((r) => r.id),
+          mappedResources,
+        };
+      };
+
       const availableEmployees = allEmployees.filter(e => {
         const isMapped = mappedEmpIds.includes(Number(e.id));
         const isNotDeployed = !deployedEntityKeys.has(`employee_${e.id}`);
         const isActive = String(e.status || "").toLowerCase() !== "inactive";
         return isMapped && isNotDeployed && isActive;
-      }).map(e => {
-        const mapping = empMappings.find(m => Number(m.employeeId) === Number(e.id));
-        return {
-          ...e,
-          mappedResourceId: mapping?.resourceId,
-        };
-      });
+      }).map(e => ({
+        ...e,
+        ...attachMappedResources(Number(e.id), empMappings, "employeeId"),
+      }));
 
       // 2. Rental Manpower Mappings
       const rentalEmpMappings = await db.collection("rental_manpower_resource_mappings").find({
@@ -12133,13 +11938,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const isNotDeployed = !deployedEntityKeys.has(`rental_manpower_${r.id}`);
         const isActive = String(r.status || "").toLowerCase() !== "inactive";
         return isMapped && isNotDeployed && isActive;
-      }).map(r => {
-        const mapping = rentalEmpMappings.find(m => Number(m.rentalManpowerId) === Number(r.id));
-        return {
-          ...r,
-          mappedResourceId: mapping?.resourceId,
-        };
-      });
+      }).map(r => ({
+        ...r,
+        ...attachMappedResources(Number(r.id), rentalEmpMappings, "rentalManpowerId"),
+      }));
 
       // 3. Own Equipment Mappings
       const equipMappings = await db.collection("equipment_resource_mappings").find({
@@ -12159,13 +11961,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const isNotDeployed = !deployedEntityKeys.has(`equipment_${eq.id}`);
         const isActive = String(eq.status || "").toLowerCase() !== "inactive";
         return isMapped && isNotDeployed && isActive;
-      }).map(eq => {
-        const mapping = equipMappings.find(m => Number(m.equipmentId) === Number(eq.id));
-        return {
-          ...eq,
-          mappedResourceId: mapping?.resourceId,
-        };
-      });
+      }).map(eq => ({
+        ...eq,
+        ...attachMappedResources(Number(eq.id), equipMappings, "equipmentId"),
+      }));
 
       // 4. Rental Equipment Mappings
       const rentalEquipMappings = await db.collection("rental_equipment_resource_mappings").find({
@@ -12183,13 +11982,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const isNotDeployed = !deployedEntityKeys.has(`rental_equipment_${req.id}`);
         const isActive = String(req.status || "").toLowerCase() !== "inactive";
         return isMapped && isNotDeployed && isActive;
-      }).map(req => {
-        const mapping = rentalEquipMappings.find(m => Number(m.rentalEquipmentId) === Number(req.id));
-        return {
-          ...req,
-          mappedResourceId: mapping?.resourceId,
-        };
-      });
+      }).map(req => ({
+        ...req,
+        ...attachMappedResources(Number(req.id), rentalEquipMappings, "rentalEquipmentId"),
+      }));
 
       res.json({
         workPackage,
@@ -12291,8 +12087,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const empById = new Map(allEmployees.map((e) => [Number(e.id), e]));
       const rentalEmpById = new Map(allRentalEmp.map((r) => [Number(r.id), r]));
 
+      const readMeta = (remarks: unknown): Record<string, string> => {
+        const out: Record<string, string> = {};
+        const text = String(remarks ?? "");
+        if (!text.startsWith("@gm:")) return out;
+        const block = text.slice(4).split(" ")[0] ?? "";
+        for (const part of block.split("|")) {
+          const eq = part.indexOf("=");
+          if (eq > 0) out[part.slice(0, eq)] = part.slice(eq + 1);
+        }
+        return out;
+      };
+
       const report = manpowerResources.map((resItem) => {
         const resId = Number(resItem.id);
+        const meta = readMeta(resItem.remarks);
 
         const mappedEmpIds = empMappings
           .filter((m) => Number(m.resourceId) === resId)
@@ -12328,10 +12137,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           name: resItem.name,
           code: resItem.code || `RES-${resItem.id}`,
           type: resItem.type,
-          trade: resItem.trade || "General",
-          skillLevel: resItem.skillLevel || "Skilled",
+          trade: meta.trade || resItem.trade || "General",
+          skillLevel: meta.skillLevel || resItem.skillLevel || "Skilled",
           unitRate: resItem.unitRate || "0",
-          status: resItem.status || "active",
+          status: meta.status || resItem.status || "active",
           ownEmployees,
           rentalManpower,
           ownCount: ownEmployees.length,
@@ -12387,8 +12196,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const equipById = new Map(allEquipment.map((e) => [Number(e.id), e]));
       const rentalEquipById = new Map(allRentalEquip.map((r) => [Number(r.id), r]));
 
+      const readMeta = (remarks: unknown): Record<string, string> => {
+        const out: Record<string, string> = {};
+        const text = String(remarks ?? "");
+        if (!text.startsWith("@gm:")) return out;
+        const block = text.slice(4).split(" ")[0] ?? "";
+        for (const part of block.split("|")) {
+          const eq = part.indexOf("=");
+          if (eq > 0) out[part.slice(0, eq)] = part.slice(eq + 1);
+        }
+        return out;
+      };
+
       const report = equipmentResources.map((resItem) => {
         const resId = Number(resItem.id);
+        const meta = readMeta(resItem.remarks);
 
         const mappedEquipIds = equipMappings
           .filter((m) => Number(m.resourceId) === resId)
@@ -12430,10 +12252,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           name: resItem.name,
           code: resItem.code || `RES-${resItem.id}`,
           type: resItem.type,
-          category: resItem.trade || resItem.category || "Equipment",
+          category: meta.category || resItem.trade || resItem.category || "Equipment",
+          capacity: meta.capacity || resItem.capacity || "",
           unitRate: resItem.unitRate || "0",
           unit: resItem.unitOfMeasure || "Hour",
-          status: resItem.status || "active",
+          status: meta.status || resItem.status || "active",
           ownEquipment,
           rentalEquipment,
           ownCount: ownEquipment.length,

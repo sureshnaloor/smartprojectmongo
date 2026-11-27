@@ -1881,10 +1881,17 @@ export class DatabaseStorage {
     return created;
   }
 
-  async getEmployeeResourceMapping(employeeId: number): Promise<EmployeeResourceMapping | undefined> {
+  async listEmployeeResourceMappings(employeeId: number): Promise<EmployeeResourceMapping[]> {
     return (await db
       .collection("employee_resource_mappings")
-      .findOne({ employeeId })) as EmployeeResourceMapping | undefined;
+      .find({ employeeId })
+      .sort({ id: 1 })
+      .toArray()) as any;
+  }
+
+  async getEmployeeResourceMapping(employeeId: number): Promise<EmployeeResourceMapping | undefined> {
+    const rows = await this.listEmployeeResourceMappings(employeeId);
+    return rows[0];
   }
 
   async upsertEmployeeResourceMapping(
@@ -1899,18 +1906,15 @@ export class DatabaseStorage {
     if (!resource) {
       throw new Error("Resource not found");
     }
-    if (resource.type !== "manpower" && resource.type !== "rental_manpower") {
-      throw new Error("Resource must be of type 'manpower' or 'rental_manpower'");
+    if (resource.type !== "manpower") {
+      throw new Error("Own employees can only be mapped to own manpower resource types");
     }
 
-    const existing = await this.getEmployeeResourceMapping(employeeId);
-    if (existing) {
-      await db.collection("employee_resource_mappings").updateOne(
-        { employeeId },
-        { $set: { resourceId, updatedAt: new Date() } }
-      );
-      return (await this.getEmployeeResourceMapping(employeeId)) as EmployeeResourceMapping;
-    }
+    const existing = (await db.collection("employee_resource_mappings").findOne({
+      employeeId,
+      resourceId,
+    })) as any;
+    if (existing) return existing;
 
     const id = await this.getNextId("employee_resource_mappings");
     const mapping = {
@@ -1924,10 +1928,20 @@ export class DatabaseStorage {
     return mapping as EmployeeResourceMapping;
   }
 
-  async deleteEmployeeResourceMapping(employeeId: number): Promise<EmployeeResourceMapping | undefined> {
-    const existing = await this.getEmployeeResourceMapping(employeeId);
+  async deleteEmployeeResourceMapping(
+    employeeId: number,
+    resourceId?: number
+  ): Promise<EmployeeResourceMapping | undefined> {
+    const filter = resourceId != null ? { employeeId, resourceId } : { employeeId };
+    const existing = (await db
+      .collection("employee_resource_mappings")
+      .findOne(filter)) as any;
     if (!existing) return undefined;
-    await db.collection("employee_resource_mappings").deleteOne({ employeeId });
+    if (resourceId != null) {
+      await db.collection("employee_resource_mappings").deleteOne({ employeeId, resourceId });
+    } else {
+      await db.collection("employee_resource_mappings").deleteMany({ employeeId });
+    }
     return existing;
   }
 
@@ -2030,12 +2044,21 @@ export class DatabaseStorage {
     return created;
   }
 
+  async listRentalManpowerResourceMappings(
+    rentalManpowerId: number
+  ): Promise<RentalManpowerResourceMapping[]> {
+    return (await db
+      .collection("rental_manpower_resource_mappings")
+      .find({ rentalManpowerId })
+      .sort({ id: 1 })
+      .toArray()) as any;
+  }
+
   async getRentalManpowerResourceMapping(
     rentalManpowerId: number
   ): Promise<RentalManpowerResourceMapping | undefined> {
-    return (await db
-      .collection("rental_manpower_resource_mappings")
-      .findOne({ rentalManpowerId })) as RentalManpowerResourceMapping | undefined;
+    const rows = await this.listRentalManpowerResourceMappings(rentalManpowerId);
+    return rows[0];
   }
 
   async upsertRentalManpowerResourceMapping(
@@ -2050,18 +2073,15 @@ export class DatabaseStorage {
     if (!resource) {
       throw new Error("Resource not found");
     }
-    if (resource.type !== "rental_manpower" && resource.type !== "manpower") {
-      throw new Error("Resource must be of type 'rental_manpower' or 'manpower'");
+    if (resource.type !== "rental_manpower") {
+      throw new Error("Rental manpower can only be mapped to rental manpower resource types");
     }
 
-    const existing = await this.getRentalManpowerResourceMapping(rentalManpowerId);
-    if (existing) {
-      await db.collection("rental_manpower_resource_mappings").updateOne(
-        { rentalManpowerId },
-        { $set: { resourceId, updatedAt: new Date() } }
-      );
-      return (await this.getRentalManpowerResourceMapping(rentalManpowerId)) as RentalManpowerResourceMapping;
-    }
+    const existing = (await db.collection("rental_manpower_resource_mappings").findOne({
+      rentalManpowerId,
+      resourceId,
+    })) as any;
+    if (existing) return existing;
 
     const id = await this.getNextId("rental_manpower_resource_mappings");
     const mapping = {
@@ -2076,11 +2096,19 @@ export class DatabaseStorage {
   }
 
   async deleteRentalManpowerResourceMapping(
-    rentalManpowerId: number
+    rentalManpowerId: number,
+    resourceId?: number
   ): Promise<RentalManpowerResourceMapping | undefined> {
-    const existing = await this.getRentalManpowerResourceMapping(rentalManpowerId);
+    const filter = resourceId != null ? { rentalManpowerId, resourceId } : { rentalManpowerId };
+    const existing = (await db
+      .collection("rental_manpower_resource_mappings")
+      .findOne(filter)) as any;
     if (!existing) return undefined;
-    await db.collection("rental_manpower_resource_mappings").deleteOne({ rentalManpowerId });
+    if (resourceId != null) {
+      await db.collection("rental_manpower_resource_mappings").deleteOne({ rentalManpowerId, resourceId });
+    } else {
+      await db.collection("rental_manpower_resource_mappings").deleteMany({ rentalManpowerId });
+    }
     return existing;
   }
 
@@ -2241,10 +2269,17 @@ export class DatabaseStorage {
     return created;
   }
 
-  async getEquipmentResourceMapping(equipmentId: number): Promise<EquipmentResourceMapping | undefined> {
+  async listEquipmentResourceMappings(equipmentId: number): Promise<EquipmentResourceMapping[]> {
     return (await db
       .collection("equipment_resource_mappings")
-      .findOne({ equipmentId })) as EquipmentResourceMapping | undefined;
+      .find({ equipmentId })
+      .sort({ id: 1 })
+      .toArray()) as any;
+  }
+
+  async getEquipmentResourceMapping(equipmentId: number): Promise<EquipmentResourceMapping | undefined> {
+    const rows = await this.listEquipmentResourceMappings(equipmentId);
+    return rows[0];
   }
 
   async upsertEquipmentResourceMapping(
@@ -2259,18 +2294,15 @@ export class DatabaseStorage {
     if (!resource) {
       throw new Error("Resource not found");
     }
-    if (resource.type !== "equipment" && resource.type !== "rental_equipment") {
-      throw new Error("Resource must be of type 'equipment' or 'rental_equipment'");
+    if (resource.type !== "equipment") {
+      throw new Error("Own equipment can only be mapped to own equipment resource types");
     }
 
-    const existing = await this.getEquipmentResourceMapping(equipmentId);
-    if (existing) {
-      await db.collection("equipment_resource_mappings").updateOne(
-        { equipmentId },
-        { $set: { resourceId, updatedAt: new Date() } }
-      );
-      return (await this.getEquipmentResourceMapping(equipmentId)) as EquipmentResourceMapping;
-    }
+    const existing = (await db.collection("equipment_resource_mappings").findOne({
+      equipmentId,
+      resourceId,
+    })) as any;
+    if (existing) return existing;
 
     const id = await this.getNextId("equipment_resource_mappings");
     const mapping = {
@@ -2285,11 +2317,19 @@ export class DatabaseStorage {
   }
 
   async deleteEquipmentResourceMapping(
-    equipmentId: number
+    equipmentId: number,
+    resourceId?: number
   ): Promise<EquipmentResourceMapping | undefined> {
-    const existing = await this.getEquipmentResourceMapping(equipmentId);
+    const filter = resourceId != null ? { equipmentId, resourceId } : { equipmentId };
+    const existing = (await db
+      .collection("equipment_resource_mappings")
+      .findOne(filter)) as any;
     if (!existing) return undefined;
-    await db.collection("equipment_resource_mappings").deleteOne({ equipmentId });
+    if (resourceId != null) {
+      await db.collection("equipment_resource_mappings").deleteOne({ equipmentId, resourceId });
+    } else {
+      await db.collection("equipment_resource_mappings").deleteMany({ equipmentId });
+    }
     return existing;
   }
 
@@ -2372,12 +2412,21 @@ export class DatabaseStorage {
     return created;
   }
 
+  async listRentalEquipmentResourceMappings(
+    rentalEquipmentId: number
+  ): Promise<RentalEquipmentResourceMapping[]> {
+    return (await db
+      .collection("rental_equipment_resource_mappings")
+      .find({ rentalEquipmentId })
+      .sort({ id: 1 })
+      .toArray()) as any;
+  }
+
   async getRentalEquipmentResourceMapping(
     rentalEquipmentId: number
   ): Promise<RentalEquipmentResourceMapping | undefined> {
-    return (await db
-      .collection("rental_equipment_resource_mappings")
-      .findOne({ rentalEquipmentId })) as RentalEquipmentResourceMapping | undefined;
+    const rows = await this.listRentalEquipmentResourceMappings(rentalEquipmentId);
+    return rows[0];
   }
 
   async upsertRentalEquipmentResourceMapping(
@@ -2392,18 +2441,15 @@ export class DatabaseStorage {
     if (!resource) {
       throw new Error("Resource not found");
     }
-    if (resource.type !== "rental_equipment" && resource.type !== "equipment") {
-      throw new Error("Resource must be of type 'rental_equipment' or 'equipment'");
+    if (resource.type !== "rental_equipment") {
+      throw new Error("Rental equipment can only be mapped to rental equipment resource types");
     }
 
-    const existing = await this.getRentalEquipmentResourceMapping(rentalEquipmentId);
-    if (existing) {
-      await db.collection("rental_equipment_resource_mappings").updateOne(
-        { rentalEquipmentId },
-        { $set: { resourceId, updatedAt: new Date() } }
-      );
-      return (await this.getRentalEquipmentResourceMapping(rentalEquipmentId)) as RentalEquipmentResourceMapping;
-    }
+    const existing = (await db.collection("rental_equipment_resource_mappings").findOne({
+      rentalEquipmentId,
+      resourceId,
+    })) as any;
+    if (existing) return existing;
 
     const id = await this.getNextId("rental_equipment_resource_mappings");
     const mapping = {
@@ -2418,11 +2464,21 @@ export class DatabaseStorage {
   }
 
   async deleteRentalEquipmentResourceMapping(
-    rentalEquipmentId: number
+    rentalEquipmentId: number,
+    resourceId?: number
   ): Promise<RentalEquipmentResourceMapping | undefined> {
-    const existing = await this.getRentalEquipmentResourceMapping(rentalEquipmentId);
+    const filter = resourceId != null ? { rentalEquipmentId, resourceId } : { rentalEquipmentId };
+    const existing = (await db
+      .collection("rental_equipment_resource_mappings")
+      .findOne(filter)) as any;
     if (!existing) return undefined;
-    await db.collection("rental_equipment_resource_mappings").deleteOne({ rentalEquipmentId });
+    if (resourceId != null) {
+      await db
+        .collection("rental_equipment_resource_mappings")
+        .deleteOne({ rentalEquipmentId, resourceId });
+    } else {
+      await db.collection("rental_equipment_resource_mappings").deleteMany({ rentalEquipmentId });
+    }
     return existing;
   }
 
@@ -3121,6 +3177,25 @@ export class DatabaseStorage {
   }
 
   async deleteResource(id: number): Promise<void> {
+    const mappingCollections = [
+      "employee_resource_mappings",
+      "rental_manpower_resource_mappings",
+      "equipment_resource_mappings",
+      "rental_equipment_resource_mappings",
+      "tool_resource_mappings",
+    ];
+    for (const name of mappingCollections) {
+      const inUse = await db.collection(name).findOne({ resourceId: id });
+      if (inUse) {
+        throw new Error("Cannot delete this resource type — people or equipment are still mapped to it");
+      }
+    }
+    const onWorkPackage = await db.collection("project_resources").findOne({
+      $or: [{ globalResourceId: id }, { resourceId: id }],
+    });
+    if (onWorkPackage) {
+      throw new Error("Cannot delete this resource type — it is required on a work package");
+    }
     await db.collection("resources").deleteOne({ id });
   }
 

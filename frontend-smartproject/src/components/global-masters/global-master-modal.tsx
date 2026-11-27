@@ -41,6 +41,26 @@ interface GlobalMasterModalProps {
   onRequestEdit?: () => void;
 }
 
+type GlobalResourceOption = { id: number; name: string; type: string };
+
+/** Resource-type catalog entry that can be mapped on this form. */
+function allowedMappedResourceType(masterKey: GlobalMasterKey, values: Record<string, unknown>): string | null {
+  if (masterKey === "equipment") {
+    return String(values.ownershipType ?? "Own") === "Rental" ? "rental_equipment" : "equipment";
+  }
+  if (masterKey === "employees") {
+    return String(values.employmentType ?? "Own") === "Rental" ? "rental_manpower" : "manpower";
+  }
+  return null;
+}
+
+function mappedResourceLabel(resource: GlobalResourceOption): string {
+  const ownership =
+    resource.type === "rental_equipment" || resource.type === "rental_manpower" ? "Rental" : "Own";
+  const kind = resource.type.includes("equipment") ? "equipment" : "manpower";
+  return `${resource.name} (${ownership} ${kind})`;
+}
+
 function validateField(field: MasterFieldDef, value: unknown): string | null {
   if (!field.required) return null;
   if (field.type === "toggle") return null;
@@ -102,7 +122,7 @@ function FieldInput({
   if (field.type === "select") {
     const stringVal = String(value ?? "");
     const options = field.options ? [...field.options] : [];
-    if (stringVal && !options.some((o) => o.value === stringVal)) {
+    if (stringVal && field.key !== "mappedResourceId" && !options.some((o) => o.value === stringVal)) {
       options.unshift({ value: stringVal, label: stringVal });
     }
 
@@ -282,6 +302,18 @@ export function GlobalMasterModal({
     enabled: open,
   });
 
+  useEffect(() => {
+    if (!open || globalResources.length === 0) return;
+    const allowedType = allowedMappedResourceType(masterKey, values);
+    if (!allowedType) return;
+    const current = String(values.mappedResourceId ?? "");
+    if (!current) return;
+    const selected = globalResources.find((resource) => String(resource.id) === current);
+    if (!selected || selected.type !== allowedType) {
+      setValues((prev) => ({ ...prev, mappedResourceId: "" }));
+    }
+  }, [open, masterKey, globalResources, values]);
+
   const { data: equipmentTypes = [] } = useQuery<{ id: number; name: string }[]>({
     queryKey: ["/api/equipment-types"],
     queryFn: async () => {
@@ -289,7 +321,7 @@ export function GlobalMasterModal({
       if (!res.ok) return [];
       return res.json();
     },
-    enabled: open && masterKey === "equipment",
+    enabled: open && (masterKey === "equipment" || masterKey === "equipmentResource"),
   });
 
   const { data: equipmentManufacturers = [] } = useQuery<{ id: number; name: string }[]>({
@@ -403,7 +435,7 @@ export function GlobalMasterModal({
       }
       return true;
     }).map((field) => {
-      if (masterKey === "equipment" && field.key === "category") {
+      if ((masterKey === "equipment" || masterKey === "equipmentResource") && field.key === "category") {
         if (equipmentTypes.length > 0) {
           const fetchedOpts = equipmentTypes.map((t) => ({ value: t.name, label: t.name }));
           return { ...field, options: fetchedOpts };
@@ -477,17 +509,25 @@ export function GlobalMasterModal({
       }
 
       if (field.key === "mappedResourceId") {
-        const typeFilter = masterKey === "equipment" ? "equipment" : "manpower";
-
+        const allowedType = allowedMappedResourceType(masterKey, values);
         const options = globalResources
-          .filter((r) => r.type === typeFilter || r.type === "manpower" || r.type === "equipment")
-          .map((r) => ({ value: String(r.id), label: `${r.name} (${r.type})` }));
-
-        return { ...field, options: options.length > 0 ? options : field.options };
+          .filter((r) => allowedType != null && r.type === allowedType)
+          .map((r) => ({ value: String(r.id), label: mappedResourceLabel(r) }));
+        const ownership =
+          allowedType === "rental_equipment" || allowedType === "rental_manpower" ? "rental" : "own";
+        const kind = allowedType?.includes("equipment") ? "equipment" : "manpower";
+        return {
+          ...field,
+          options,
+          placeholder:
+            options.length > 0
+              ? `Select ${ownership} ${kind} resource type…`
+              : `No ${ownership} ${kind} resource types yet`,
+        };
       }
       return field;
     });
-  }, [config.fields, values.status, values.inactiveReason, values.category, values.serviceType, values.vendorCountry, masterKey, globalResources, equipmentTypes, equipmentManufacturers, employeeNationalities, employeePositions, employeeTitles, employeeTrades, employeeGrades, materialTypes, materialGroups, materialUoms, serviceTypes, serviceGroups, vendorCountries, vendorCities]);
+  }, [config.fields, values, masterKey, globalResources, equipmentTypes, equipmentManufacturers, employeeNationalities, employeePositions, employeeTitles, employeeTrades, employeeGrades, materialTypes, materialGroups, materialUoms, serviceTypes, serviceGroups, vendorCountries, vendorCities]);
 
   const gridClass = config.size === "wide" ? "gm-modal__grid" : "flex flex-col gap-4";
 
@@ -573,6 +613,18 @@ export function GlobalMasterModal({
                             );
                             if (!allowed.has(String(prev.vendorCity ?? ""))) {
                               next.vendorCity = "";
+                            }
+                          }
+                          if (
+                            (masterKey === "equipment" && field.key === "ownershipType") ||
+                            (masterKey === "employees" && field.key === "employmentType")
+                          ) {
+                            const allowedType = allowedMappedResourceType(masterKey, next);
+                            const selected = globalResources.find(
+                              (r) => String(r.id) === String(prev.mappedResourceId ?? "")
+                            );
+                            if (selected && selected.type !== allowedType) {
+                              next.mappedResourceId = "";
                             }
                           }
                           return next;

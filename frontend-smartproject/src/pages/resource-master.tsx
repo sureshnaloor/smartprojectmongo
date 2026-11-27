@@ -229,9 +229,16 @@ export default function ResourceMaster() {
   const columns: MasterTableColumn<Resource>[] = [
     {
       key: "type",
-      header: "Type",
+      header: "Ownership",
       width: "90px",
-      render: (r) => <TypeBadge label={parseMeta(r.remarks).skillLevel || r.type} />,
+      render: (r) => (
+        <div className="flex flex-col gap-1 items-start">
+          <TypeBadge label={r.type === "rental_manpower" ? "Rental" : "Own"} />
+          <span className="text-[10px] text-[var(--text-muted)]">
+            {parseMeta(r.remarks).skillLevel || "Skilled"}
+          </span>
+        </div>
+      ),
     },
     {
       key: "name",

@@ -56,6 +56,11 @@ interface RequiredResource {
   unitRate?: string;
 }
 
+interface MappedResourceChoice {
+  id: number;
+  name: string;
+}
+
 interface AvailableEmployee {
   id: number;
   employeeNumber: string;
@@ -64,6 +69,7 @@ interface AvailableEmployee {
   empPosition: string;
   empTrade: string;
   mappedResourceId?: number;
+  mappedResources?: MappedResourceChoice[];
 }
 
 interface AvailableRentalManpower {
@@ -74,6 +80,7 @@ interface AvailableRentalManpower {
   empPosition: string;
   empTrade: string;
   mappedResourceId?: number;
+  mappedResources?: MappedResourceChoice[];
 }
 
 interface AvailableEquipment {
@@ -83,6 +90,7 @@ interface AvailableEquipment {
   equipmentType: string;
   capacity?: string;
   mappedResourceId?: number;
+  mappedResources?: MappedResourceChoice[];
 }
 
 interface AvailableRentalEquipment {
@@ -92,6 +100,49 @@ interface AvailableRentalEquipment {
   equipmentType: string;
   model?: string;
   mappedResourceId?: number;
+  mappedResources?: MappedResourceChoice[];
+}
+
+function resourceChoices(row: {
+  mappedResources?: MappedResourceChoice[];
+  mappedResourceId?: number;
+}): MappedResourceChoice[] {
+  if (row.mappedResources?.length) return row.mappedResources;
+  if (row.mappedResourceId) return [{ id: Number(row.mappedResourceId), name: "Assigned type" }];
+  return [];
+}
+
+function ResourceTypePicker({
+  choices,
+  value,
+  onChange,
+}: {
+  choices: MappedResourceChoice[];
+  value?: string;
+  onChange: (value: string) => void;
+}) {
+  if (choices.length <= 1) {
+    return choices[0] ? (
+      <span className="text-[10px] text-zinc-500 max-w-[120px] truncate" title={choices[0].name}>
+        {choices[0].name}
+      </span>
+    ) : null;
+  }
+  const selected = value && choices.some((c) => String(c.id) === value) ? value : String(choices[0].id);
+  return (
+    <Select value={selected} onValueChange={onChange}>
+      <SelectTrigger className="h-8 w-[150px] text-xs">
+        <SelectValue placeholder="Resource type" />
+      </SelectTrigger>
+      <SelectContent>
+        {choices.map((choice) => (
+          <SelectItem key={choice.id} value={String(choice.id)}>
+            {choice.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 interface ResourceDeployment {
@@ -133,6 +184,17 @@ export default function ProjectResourceDeployment() {
   const [selectedMonth, setSelectedMonth] = useState<string>(
     new Date().toISOString().slice(0, 7)
   );
+  const [deployChoice, setDeployChoice] = useState<Record<string, string>>({});
+
+  const chosenResourceId = (
+    key: string,
+    row: { mappedResources?: MappedResourceChoice[]; mappedResourceId?: number }
+  ) => {
+    const choices = resourceChoices(row);
+    const picked = deployChoice[key];
+    if (picked && choices.some((c) => String(c.id) === picked)) return Number(picked);
+    return choices[0]?.id ?? 0;
+  };
   const [prevUrlProjectId, setPrevUrlProjectId] = useState<string>(urlProjectId);
 
   // Sync selection when navigating between projects via the sidebar
@@ -474,7 +536,7 @@ export default function ProjectResourceDeployment() {
                     <Sparkles className="h-4 w-4 text-emerald-600" /> System Recommendations (Active & Available for {selectedMonth})
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Filtered automatically: Shows active employees and equipment mapped to required global resource types who are not deployed to other projects this month.
+                    Active people and equipment mapped to a required resource type, and not already deployed this month. When someone or a machine can fill more than one required type, choose which type to deploy them as.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -523,6 +585,14 @@ export default function ProjectResourceDeployment() {
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                  <ResourceTypePicker
+                                    choices={resourceChoices(emp)}
+                                    value={deployChoice[`employee-${emp.id}`]}
+                                    onChange={(value) =>
+                                      setDeployChoice((prev) => ({ ...prev, [`employee-${emp.id}`]: value }))
+                                    }
+                                  />
                                   <Button
                                     size="sm"
                                     className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
@@ -532,7 +602,7 @@ export default function ProjectResourceDeployment() {
                                         projectId: Number(selectedProjectId),
                                         wbsId: Number(selectedWbsId === "all" ? 0 : selectedWbsId),
                                         wpId: Number(selectedWpId),
-                                        resourceId: Number(emp.mappedResourceId || 0),
+                                        resourceId: chosenResourceId(`employee-${emp.id}`, emp),
                                         entityType: "employee",
                                         entityId: emp.id,
                                         entityName: `${emp.empFirstName} ${emp.empLastName} (${emp.employeeNumber})`,
@@ -543,6 +613,7 @@ export default function ProjectResourceDeployment() {
                                   >
                                     <Plus className="h-3.5 w-3.5 mr-1" /> Deploy
                                   </Button>
+                                  </div>
                                 </TableCell>
                               </TableRow>
                             ))}
@@ -580,6 +651,14 @@ export default function ProjectResourceDeployment() {
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                  <ResourceTypePicker
+                                    choices={resourceChoices(emp)}
+                                    value={deployChoice[`rental-manpower-${emp.id}`]}
+                                    onChange={(value) =>
+                                      setDeployChoice((prev) => ({ ...prev, [`rental-manpower-${emp.id}`]: value }))
+                                    }
+                                  />
                                   <Button
                                     size="sm"
                                     className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white"
@@ -589,7 +668,7 @@ export default function ProjectResourceDeployment() {
                                         projectId: Number(selectedProjectId),
                                         wbsId: Number(selectedWbsId === "all" ? 0 : selectedWbsId),
                                         wpId: Number(selectedWpId),
-                                        resourceId: Number(emp.mappedResourceId || 0),
+                                        resourceId: chosenResourceId(`rental-manpower-${emp.id}`, emp),
                                         entityType: "rental_manpower",
                                         entityId: emp.id,
                                         entityName: `${emp.empFirstName} ${emp.empLastName} (${emp.employeeNumber})`,
@@ -600,6 +679,7 @@ export default function ProjectResourceDeployment() {
                                   >
                                     <Plus className="h-3.5 w-3.5 mr-1" /> Deploy
                                   </Button>
+                                  </div>
                                 </TableCell>
                               </TableRow>
                             ))}
@@ -637,6 +717,14 @@ export default function ProjectResourceDeployment() {
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                  <ResourceTypePicker
+                                    choices={resourceChoices(eq)}
+                                    value={deployChoice[`equipment-${eq.id}`]}
+                                    onChange={(value) =>
+                                      setDeployChoice((prev) => ({ ...prev, [`equipment-${eq.id}`]: value }))
+                                    }
+                                  />
                                   <Button
                                     size="sm"
                                     className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
@@ -646,7 +734,7 @@ export default function ProjectResourceDeployment() {
                                         projectId: Number(selectedProjectId),
                                         wbsId: Number(selectedWbsId === "all" ? 0 : selectedWbsId),
                                         wpId: Number(selectedWpId),
-                                        resourceId: Number(eq.mappedResourceId || 0),
+                                        resourceId: chosenResourceId(`equipment-${eq.id}`, eq),
                                         entityType: "equipment",
                                         entityId: eq.id,
                                         entityName: `${eq.equipmentName} (${eq.equipmentNumber})`,
@@ -657,6 +745,7 @@ export default function ProjectResourceDeployment() {
                                   >
                                     <Plus className="h-3.5 w-3.5 mr-1" /> Deploy
                                   </Button>
+                                  </div>
                                 </TableCell>
                               </TableRow>
                             ))}
@@ -694,6 +783,14 @@ export default function ProjectResourceDeployment() {
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                  <ResourceTypePicker
+                                    choices={resourceChoices(req)}
+                                    value={deployChoice[`rental-equipment-${req.id}`]}
+                                    onChange={(value) =>
+                                      setDeployChoice((prev) => ({ ...prev, [`rental-equipment-${req.id}`]: value }))
+                                    }
+                                  />
                                   <Button
                                     size="sm"
                                     className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
@@ -703,7 +800,7 @@ export default function ProjectResourceDeployment() {
                                         projectId: Number(selectedProjectId),
                                         wbsId: Number(selectedWbsId === "all" ? 0 : selectedWbsId),
                                         wpId: Number(selectedWpId),
-                                        resourceId: Number(req.mappedResourceId || 0),
+                                        resourceId: chosenResourceId(`rental-equipment-${req.id}`, req),
                                         entityType: "rental_equipment",
                                         entityId: req.id,
                                         entityName: `${req.equipmentName} (${req.equipmentNumber})`,
@@ -714,6 +811,7 @@ export default function ProjectResourceDeployment() {
                                   >
                                     <Plus className="h-3.5 w-3.5 mr-1" /> Deploy
                                   </Button>
+                                  </div>
                                 </TableCell>
                               </TableRow>
                             ))}
