@@ -406,7 +406,7 @@ export function AllocationVisualSection({
           </CardHeader>
           <CardContent className="pt-0">
             {projectRows.length === 0 ? (
-              <p className="text-sm text-[var(--text-secondary)]">Nobody is placed on a project today.</p>
+              <p className="text-sm text-[var(--text-secondary)]">Nobody is placed on a project on the selected day.</p>
             ) : (
               <>
                 <div className="max-h-64 overflow-y-auto">
@@ -591,7 +591,7 @@ function DrillBody({
   }
 
   if (target.kind === "bucket" && target.bucket === "assigned") {
-    if (data.projects.length === 0) return <Empty>Nobody is placed on a project today.</Empty>;
+    if (data.projects.length === 0) return <Empty>Nobody is placed on a project on the selected day.</Empty>;
     return (
       <div>
         <p className="mb-2 text-xs text-[var(--text-secondary)]">Open a project to see its WBS and work packages.</p>
@@ -639,7 +639,7 @@ function DrillBody({
             : target.bucket === "overhead"
               ? data.overhead
               : [];
-    if (people.length === 0) return <Empty>Nobody is in this group today.</Empty>;
+    if (people.length === 0) return <Empty>Nobody is in this group on the selected day.</Empty>;
     return (
       <PeopleList
         people={people}
@@ -781,7 +781,7 @@ function DrillBody({
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Placements</p>
         {person.placements.length === 0 ? (
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">Not placed on a project today.</p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">Not placed on a project on the selected day.</p>
         ) : (
           <ul className="mt-1 space-y-1">
             {person.placements.map((placement) => (

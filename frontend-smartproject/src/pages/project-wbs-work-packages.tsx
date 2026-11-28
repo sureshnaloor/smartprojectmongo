@@ -10,6 +10,7 @@ import { EditWorkPackageModal } from "@/components/project/edit-work-package-mod
 import { EditWorkPackageBudgetModal } from "@/components/project/edit-work-package-budget-modal";
 import { useToast } from "@/hooks/use-toast";
 import { WbsTreePanel, type WbsTreeNode } from "@/components/wbs-activities/wbs-tree-panel";
+import { ProjectVisualSection } from "@/components/project/project-visual-section";
 import { Loader2 } from "lucide-react";
 import { AmendProjectButton } from "@/components/project/amend-project-button";
 import { ImportWbsModal } from "@/components/project/import-wbs-modal";
@@ -185,8 +186,15 @@ export default function ProjectWbsWorkPackages() {
   }
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col gap-0">
-      <div className="flex min-h-[560px] w-full flex-1 flex-col">
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-0 overflow-hidden">
+      <div className="max-h-[38vh] shrink-0 overflow-y-auto px-3 pt-3">
+        <ProjectVisualSection
+          wbsItems={wbsItems}
+          workPackages={workPackages}
+          currency={project?.currency || "USD"}
+        />
+      </div>
+      <div className="flex min-h-0 w-full flex-1 flex-col">
           <WbsTreePanel
             projectId={pid}
             wbsItems={wbsItems}
@@ -293,7 +301,7 @@ export default function ProjectWbsWorkPackages() {
       </div>
 
       {/* WBS Version History — shown below the split view */}
-      <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-cream)] px-4 py-5">
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-cream)] px-4 py-5">
         <WbsVersionsPanel projectId={pid} />
       </div>
 

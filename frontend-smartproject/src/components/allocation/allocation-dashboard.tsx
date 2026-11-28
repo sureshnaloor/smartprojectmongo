@@ -3,6 +3,8 @@ import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarRange,
+  ChevronLeft,
+  ChevronRight,
   HardHat,
   Truck,
   UserRound,
@@ -70,19 +72,46 @@ function money(value: number) {
   return formatCurrency(value, "INR");
 }
 
+const MONTH_LIMIT = 6;
+
+function dateInMonth(anchor: Date, offset: number): Date {
+  const year = anchor.getFullYear();
+  const month = anchor.getMonth() + offset;
+  const last = new Date(year, month + 1, 0).getDate();
+  return new Date(year, month, Math.min(anchor.getDate(), last));
+}
+
+function isoDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function monthTitle(date: Date): string {
+  return date.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+}
+
 export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const meta = pageMeta(kind);
   const [drillStack, setDrillStack] = useState<DrillTarget[]>([]);
   const [placing, setPlacing] = useState<Person | null>(null);
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [today] = useState(() => new Date());
+  const viewDate = useMemo(() => dateInMonth(today, monthOffset), [today, monthOffset]);
+  const asOf = isoDate(viewDate);
   const openDrill = (target: DrillTarget) => setDrillStack([target]);
   const pushDrill = (target: DrillTarget) => setDrillStack((prev) => [...prev, target]);
+  const shiftMonth = (delta: number) => {
+    setMonthOffset((current) => Math.max(-MONTH_LIMIT, Math.min(MONTH_LIMIT, current + delta)));
+    setDrillStack([]);
+  };
 
   const { data, isLoading, isError } = useQuery<Dashboard>({
-    queryKey: [`/api/allocation/${kind}`],
+    queryKey: [`/api/allocation/${kind}`, asOf],
     queryFn: async () => {
-      const res = await fetch(`/api/allocation/${kind}`);
+      const res = await fetch(`/api/allocation/${kind}?asOf=${asOf}`);
       if (!res.ok) throw new Error("Failed to load allocation");
       return res.json();
     },
@@ -107,15 +136,40 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
   return (
     <div className="flex-1 min-w-0">
       <div className="cp-page-title-bar">
-        <div className="flex min-w-0 items-center gap-3 text-[var(--text-primary)]">
-          <meta.Icon className="cp-page-title-bar__icon h-6 w-6 shrink-0" />
-          <div>
-            <h1 className="cp-heading-lg">{meta.title}</h1>
-            <p className="mt-0.5 max-w-3xl kanban-body-sm text-[var(--text-secondary)]">
-              {data
-                ? `${data.asOf} · ${data.monthLabel} cost uses ${data.hoursPerDay} h/day × ${data.workingDays} working days (${data.monthHours} h).`
-                : "Loading the current strength, placements, and cost."}
-            </p>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 text-[var(--text-primary)]">
+          <div className="flex min-w-0 items-center gap-3">
+            <meta.Icon className="cp-page-title-bar__icon h-6 w-6 shrink-0" />
+            <div>
+              <h1 className="cp-heading-lg">{meta.title}</h1>
+              <p className="mt-0.5 max-w-3xl kanban-body-sm text-[var(--text-secondary)]">
+                {data
+                  ? `${data.asOf} · ${data.monthLabel} cost uses ${data.hoursPerDay} h/day × ${data.workingDays} working days (${data.monthHours} h).`
+                  : "Loading strength, placements, and cost for the selected month."}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={monthOffset <= -MONTH_LIMIT}
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous month"
+            >
+              <ChevronLeft className="h-4 w-4" /> Previous month
+            </Button>
+            <span className="min-w-[9.5rem] text-center text-sm font-medium">{monthTitle(viewDate)}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={monthOffset >= MONTH_LIMIT}
+              onClick={() => shiftMonth(1)}
+              aria-label="Next month"
+            >
+              Next month <ChevronRight className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       </div>
@@ -143,7 +197,7 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
         {data && summary && (
           <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <Kpi label={data.mode === "rental" ? "Deployed" : "Strength"} value={summary.strength} hint={data.mode === "rental" ? "Purchase orders covering today or later" : `Current ${meta.noun}`} onOpen={() => openDrill({ kind: "bucket", bucket: "strength" })} />
+              <Kpi label={data.mode === "rental" ? "Deployed" : "Strength"} value={summary.strength} hint={data.mode === "rental" ? "Purchase orders covering the selected day or later" : `${meta.noun} on the selected day`} onOpen={() => openDrill({ kind: "bucket", bucket: "strength" })} />
               <Kpi label="On a project" value={summary.assigned} hint="Placed on a project, WBS, or work package" onOpen={() => openDrill({ kind: "bucket", bucket: "assigned" })} />
               {data.mode === "own" ? (
                 <Kpi label="Unassigned" value={summary.unassigned} hint="Available to place on a work package" onOpen={() => openDrill({ kind: "bucket", bucket: "unassigned" })} />
@@ -159,7 +213,7 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
                 <DrillLink onClick={() => openDrill({ kind: "bucket", bucket: "overhead" })}>
                   {summary.overhead} at head office
                 </DrillLink>
-                , with no project placement today.
+                , with no project placement on the selected day.
               </p>
             )}
 
@@ -192,7 +246,7 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">Assigned by project, WBS, and work package</h2>
               {data.projects.length === 0 && (
-                <p className="text-sm text-[var(--text-secondary)]">Nobody is placed on a project today.</p>
+                <p className="text-sm text-[var(--text-secondary)]">Nobody is placed on a project on the selected day.</p>
               )}
               <div className="grid gap-3 md:grid-cols-2">
                 {data.projects.map((project) => (
@@ -237,7 +291,7 @@ export function AllocationDashboard({ kind }: { kind: AllocationKind }) {
             )}
             <PeopleSection
               title={summary.awayLabel}
-              empty={`Nobody is ${summary.awayLabel.toLowerCase()} today.`}
+              empty={`Nobody is ${summary.awayLabel.toLowerCase()} on the selected day.`}
               people={data.away}
               onOpen={() => openDrill({ kind: "bucket", bucket: "away" })}
               onOpenPerson={(person) => openDrill({ kind: "person", id: person.id })}

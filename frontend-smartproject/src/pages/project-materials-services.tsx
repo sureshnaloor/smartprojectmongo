@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { cn, formatCurrency } from "@/lib/utils";
 import { MsrPageHeader } from "@/components/materials-resources/msr-page-header";
+import { MaterialsVisualSection } from "@/components/materials-resources/materials-visual-section";
 import { MaterialsListPanel } from "@/components/materials-resources/materials-list-panel";
 import { ResourcesListPanel } from "@/components/materials-resources/resources-list-panel";
 import { WorkPackagesPanel } from "@/components/materials-resources/work-packages-panel";
@@ -106,7 +107,7 @@ export default function ProjectMaterialsServices() {
     setSelectedItemId(null);
   }, [activeTab]);
 
-  const { data: project } = useQuery<{ name: string }>({
+  const { data: project } = useQuery<{ name: string; currency?: string }>({
     queryKey: [`/api/projects/${projectId}`],
     enabled: !!projectId,
   });
@@ -621,6 +622,17 @@ export default function ProjectMaterialsServices() {
         refreshing={refreshing}
         hideBulkUpload={activeTab === "resources"}
       />
+
+      {activeTab === "materials" && (
+        <div className="max-h-[38vh] shrink-0 overflow-y-auto border-b border-[var(--border-subtle)] px-6 py-3 lg:px-8">
+          <MaterialsVisualSection
+            assignments={wpMaterials}
+            materials={materialsList}
+            workPackages={workPackages}
+            currency={project?.currency || "INR"}
+          />
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto px-6 pb-6 lg:grid-cols-2 lg:overflow-hidden lg:px-8">
         <div className="flex min-h-[360px] min-w-0 flex-col lg:min-h-0 lg:overflow-hidden">
