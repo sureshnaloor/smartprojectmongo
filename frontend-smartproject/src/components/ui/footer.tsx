@@ -8,10 +8,7 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="col-span-1 md:col-span-2">
             <div className="flex items-center mb-4">
-              <div className="mr-2.5">
-                <img src="/smartproject-logo.svg" alt="SmartProject Logo" className="h-7 w-7" />
-              </div>
-              <h3 className="text-lg font-display font-bold text-gray-900">SmartProject</h3>
+              <img src="/smartprojectlogotext.jpeg" alt="SmartProject" className="h-12 w-auto object-contain" />
             </div>
             <p className="text-gray-600 mb-4 max-w-md">
               Streamline your EPC and construction project controls with 9-level WBS governance,

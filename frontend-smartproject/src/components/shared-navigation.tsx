@@ -145,23 +145,10 @@ export const SharedNavigation: React.FC<SharedNavigationProps> = ({
               className="flex items-center gap-3 text-left group shrink-0 border-0 bg-transparent cursor-pointer focus:outline-none"
             >
               <img
-                src="/smartproject-logo.svg"
+                src="/smartprojectlogotext.jpeg"
                 alt="SmartProject by EPCORA Stack"
-                className="w-10 h-10 shrink-0 transition-transform duration-300 group-hover:scale-105"
+                className="h-12 w-auto shrink-0 object-contain transition-transform duration-300 group-hover:scale-105"
               />
-              <div className="flex flex-col">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-display font-extrabold text-[20px] tracking-[-0.02em] text-ink leading-none">
-                    Smart<span className="text-epcPrimary">Project</span>
-                  </span>
-                  <span className="hidden sm:inline-block text-[9.5px] font-display font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-gold/25 text-ink border border-gold/50 leading-none">
-                    v2.5
-                  </span>
-                </div>
-                <span className="text-[10px] font-sans font-semibold uppercase tracking-[0.12em] text-slate-500 mt-1 whitespace-nowrap">
-                  by <span className="text-epcSecondary">EPCORA Stack</span>
-                </span>
-              </div>
             </button>
 
             {/* Desktop Nav Links — Single-Line, Airy Spacing & Animated Underline */}
@@ -297,17 +284,11 @@ export const SharedNavigation: React.FC<SharedNavigationProps> = ({
             className="cp-topnav-brand flex shrink-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent"
             onClick={() => handleNavClick("/")}
           >
-            <span className="cp-topnav-logo-wrap">
-              <img
-                src="/smartproject-logo-dark.svg"
-                alt="SmartProject"
-                className="h-7 w-7"
-              />
-            </span>
-            <span className="cp-topnav-wordmark">
-              Smart<span className="cp-brand-accent">Project</span>
-            </span>
-            <span className="cp-topnav-version">v2.5</span>
+            <img
+              src="/smartprojectlogotext.jpeg"
+              alt="SmartProject"
+              className="h-9 w-auto object-contain"
+            />
           </button>
           <AppWorkbenchNav className="hidden md:flex" />
         </div>

@@ -24,23 +24,15 @@ const Footer = () => {
         <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-white/10">
           {/* Brand Column */}
           <div className="lg:col-span-2">
-            <div className="flex items-center gap-3.5 mb-4">
-              <div
-                className="relative w-14 h-14 shrink-0 flex items-center justify-center"
-                style={{ perspective: "500px" }}
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-1 left-2 right-2 h-2 rounded-full mark-floor-shadow"
-                />
+            <div className="mb-4">
+              <div className="flex items-center gap-3">
                 <motion.img
                   src="/smartproject-logo-dark.svg"
-                  alt="SmartProject by EPCORA Stack mark"
-                  className="w-12 h-12 relative z-10 select-none"
+                  alt="SmartProject logo mark"
+                  className="h-14 w-14 shrink-0 object-contain select-none"
                   style={{
                     transformStyle: "preserve-3d",
-                    filter:
-                      "drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 12px rgba(252, 188, 69, 0.35))",
+                    filter: "drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 12px rgba(252, 188, 69, 0.35))",
                   }}
                   animate={{
                     rotateY: [0, 360],
@@ -48,34 +40,20 @@ const Footer = () => {
                     y: [0, -2, 0],
                   }}
                   transition={{
-                    rotateY: {
-                      duration: 14,
-                      repeat: Infinity,
-                      ease: "linear",
-                    },
-                    rotateX: {
-                      duration: 4.5,
-                      repeat: Infinity,
-                      ease: "easeInOut",
-                    },
-                    y: {
-                      duration: 3.5,
-                      repeat: Infinity,
-                      ease: "easeInOut",
-                    },
+                    rotateY: { duration: 14, repeat: Infinity, ease: "linear" },
+                    rotateX: { duration: 4.5, repeat: Infinity, ease: "easeInOut" },
+                    y: { duration: 3.5, repeat: Infinity, ease: "easeInOut" },
                   }}
                 />
-              </div>
-              <div>
-                <div className="font-display font-black text-2xl tracking-wider leading-none text-3d-gold">
-                  SMARTPROJECT
-                </div>
-                <div className="text-[11px] uppercase tracking-[0.22em] text-gold font-semibold mt-1">
-                  An EPCORA Stack Product
-                </div>
-                <div className="text-[11px] text-white/75 font-medium tracking-wide mt-0.5 flex flex-wrap items-center gap-x-1">
-                  <span>Engineer · Procure · Construct ·</span>
-                  <span className="agentically">agentically</span>
+                <div className="min-w-0">
+                  <img
+                    src="/smartprojectlogotext.jpeg"
+                    alt="SmartProject by EPCORA Stack"
+                    className="h-16 w-auto max-w-full object-contain"
+                  />
+                  <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold">
+                    Smart way to manage projects · <span className="agentically">agentically</span>
+                  </p>
                 </div>
               </div>
             </div>

@@ -34,7 +34,7 @@ export default function MasterLayout({ children, projectId }: MasterLayoutProps)
 
       <footer className="cp-app-footer">
         <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-4 py-3">
-          <img src="/smartproject-logo.svg" alt="SmartProject Logo" className="h-4 w-4 opacity-85" />
+          <img src="/smartprojectlogotext.jpeg" alt="SmartProject" className="h-8 w-auto object-contain" />
           <span>© {new Date().getFullYear()} SmartProject · An EPCORA Stack Product. All rights reserved.</span>
         </div>
       </footer>
